@@ -1,0 +1,10 @@
+services:
+  rotina:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    volumes:
+      - ./data:/app/data                 # banco + token do Google
+      # - ./credentials.json:/app/credentials.json:ro   # descomente se usar Google Agenda
+    restart: unless-stopped

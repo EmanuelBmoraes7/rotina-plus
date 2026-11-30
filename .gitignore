@@ -1,0 +1,6 @@
+data/
+.env
+.venv/
+__pycache__/
+credentials.json
+.pytest_cache/
