@@ -1,155 +1,447 @@
 "use strict";
-const $=id=>document.getElementById(id), DOW=["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
-const ICON={evento:"📌",rotina:"🔁",tarefa:"🎯",pausa:"☕"};
-const toast=(m,ms=3200)=>{const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("on"),ms)};
-async function api(p,o={}){const r=await fetch(p,{headers:{"Content-Type":"application/json"},...o});if(r.status===401){location.href="/login";throw new Error("Faça login")}if(!r.ok){let d;try{d=(await r.json()).detail}catch{};throw new Error(typeof d==="string"?d:JSON.stringify(d||r.statusText))}return r.status===204?null:r.json()}
-const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-const parseISO=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
-const toMin=hm=>{const[h,m]=hm.split(":").map(Number);return h*60+m};
-const dur=m=>{m=Math.round(m);const h=Math.floor(m/60),r=m%60;return h&&r?`${h}h${String(r).padStart(2,"0")}`:h?`${h}h`:`${r}min`};
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const br=s=>s.split("-").reverse().slice(0,2).join("/");
-const span=i=>toMin(i.end)-toMin(i.start);
+/*
+ * Rotina+ — interface (sem framework).
+ *
+ * Seções: utilitários → relógio do servidor → API → telas (hoje, dia, mês, adicionar, ajustes) → ações → início.
+ * Datas circulam como texto "AAAA-MM-DD" no fuso do SERVIDOR (Palmas), nunca no fuso do aparelho.
+ */
 
-let mCur=new Date(), dCur=new Date(), settings={}, dayItems=[], todayItems=[];
+// ===================== utilitários =====================
+const $ = (id) => document.getElementById(id);
+const DOW = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const ICON = { evento: "📌", rotina: "🔁", tarefa: "🎯", pausa: "☕" };
+const PRIORITY = { 1: "baixa", 2: "média", 3: "alta" };
+const PERIOD = { manha: "manhã", tarde: "tarde", noite: "noite" };
+const PX_PER_HOUR = 60;
 
-// ---------- navegação ----------
-document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>show(b.dataset.tab));
-function show(tab){
-  document.querySelectorAll("[data-tab]").forEach(b=>{const on=b.dataset.tab===tab;b.classList.toggle("on",on);
-    if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
-  ["dia","mes","add","cfg"].forEach(t=>{const s=$("tab-"+t);s.classList.toggle("hide",t!==tab);if(t===tab){s.classList.remove("fade");void s.offsetWidth;s.classList.add("fade")}});
-  ({mes:renderMonth,dia:renderDay,add:renderLists,cfg:renderCfg})[tab]();window.scrollTo({top:0,behavior:"smooth"});
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const toMin = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+const span = (i) => toMin(i.end) - toMin(i.start);
+const dur = (m) => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h && r ? `${h}h${String(r).padStart(2, "0")}` : h ? `${h}h` : `${r}min`; };
+const br = (iso) => iso.split("-").reverse().slice(0, 2).join("/");
+const isHidden = (id) => $(id).classList.contains("hide");
+
+// datas ISO sem fuso: a aritmética usa UTC para não sofrer com horário de verão
+const isoToUTC = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const utcToISO = (d) => d.toISOString().slice(0, 10);
+const addDays = (iso, n) => { const d = isoToUTC(iso); d.setUTCDate(d.getUTCDate() + n); return utcToISO(d); };
+const weekday0 = (iso) => (isoToUTC(iso).getUTCDay() + 6) % 7; // 0 = segunda
+const fmtDate = (iso, opts) => isoToUTC(iso).toLocaleDateString("pt-BR", { timeZone: "UTC", ...opts });
+
+function toast(msg, ms = 3200) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("on");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove("on"), ms);
 }
-function showWarnings(w){$("warn").classList.toggle("hide",!(w&&w.length));$("warnList").innerHTML=(w||[]).map(x=>`<li>${esc(x)}</li>`).join("")}
 
-// ---------- hero ----------
-function renderHero(){
-  const n=new Date(),h=n.getHours(),name=(settings.user_name||"").trim();
-  $("hello").textContent=h<12?"☀️ Bom dia":h<18?"🌤️ Boa tarde":"🌙 Boa noite";
-  $("greet").innerHTML=name?`Oi, <span class="grad-text">${esc(name)}</span>! ✨`:`Seu dia, <span class="grad-text">organizado</span> ✨`;
-  $("todayDate").textContent=n.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"});
-  const nm=n.getHours()*60+n.getMinutes()+n.getSeconds()/60;
-  const cur=todayItems.find(i=>toMin(i.start)<=nm&&nm<toMin(i.end)),nxt=todayItems.find(i=>toMin(i.start)>nm);
-  let html="";
-  if(cur){const pct=(nm-toMin(cur.start))/span(cur)*100,left=Math.ceil(toMin(cur.end)-nm);
-    html=`<div class="now"><div class="dot"></div><div class="grow"><b>${ICON[cur.kind]||""} ${esc(cur.title)}</b>
-      <span class="left">faltam ${dur(left)}</span> <span>· até ${cur.end}${nxt?` · depois: ${esc(nxt.title)}`:""}</span>
-      <div class="bar"><i style="width:${pct}%"></i></div></div></div>`}
-  else if(nxt){html=`<div class="now"><div class="dot" style="background:var(--violet)"></div><div><b>Próxima: ${esc(nxt.title)}</b><span>às ${nxt.start} · em ${dur(toMin(nxt.start)-nm)}</span></div></div>`}
-  else if(todayItems.length){html=`<div class="now"><div class="dot" style="background:var(--rose)"></div><div><b>Dia concluído 💜</b><span>Hora de descansar.</span></div></div>`}
-  else{html=`<div class="now"><div class="dot" style="background:var(--sky)"></div><div><b>Nada por aqui ainda</b><span>Vá em <b>Adicionar</b> e conte o que tem no mês.</span></div></div>`}
-  $("curBox").innerHTML=html;
-  const tasks=todayItems.filter(i=>i.kind==="tarefa"),tot=tasks.reduce((a,i)=>a+span(i),0),done=tasks.filter(i=>i.done).reduce((a,i)=>a+span(i),0);
-  const pct=tot?Math.round(done/tot*100):0;$("ringPct").textContent=pct+"%";
-  $("ringArc").style.strokeDashoffset=351.86*(1-pct/100);
-  $("ringSub").textContent=tot?`${dur(done)} de ${dur(tot)}`:"sem tarefas hoje";
-  const cnt=k=>todayItems.filter(i=>i.kind===k).length;
-  $("heroChips").innerHTML=[["evento","compromisso"],["rotina","rotina"],["tarefa","tarefa"]].filter(([k])=>cnt(k))
-    .map(([k,l])=>`<span class="pill"><i style="background:var(--${k})"></i>${cnt(k)} ${l}${cnt(k)>1?"s":""}</span>`).join("");
+function showWarnings(list) {
+  $("warn").classList.toggle("hide", !(list && list.length));
+  $("warnList").innerHTML = (list || []).map((x) => `<li>${esc(x)}</li>`).join("");
 }
-async function loadToday(){const k=iso(new Date());todayItems=await api(`/api/plan?start=${k}&end=${k}`);renderHero()}
 
-// ---------- dia ----------
-const PX=60;
-async function renderDay(){
-  const k=iso(dCur),isToday=k===iso(new Date());
-  $("dTitle").textContent=isToday?"Sua agenda de hoje":dCur.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"});
-  dayItems=await api(`/api/plan?start=${k}&end=${k}`);if(isToday){todayItems=dayItems;renderHero()}
-  if(!dayItems.length){$("tl").style.height="auto";$("tl").innerHTML=`<div class="empty" style="margin-left:-58px"><div class="big">🌸</div>Dia livre! Aproveite.</div>`;}
-  else{
-    const s0=Math.min(toMin(settings.day_start||"07:00"),...dayItems.map(i=>toMin(i.start)));
-    const e0=Math.max(toMin(settings.day_end||"22:00"),...dayItems.map(i=>toMin(i.end)));
-    const H0=Math.floor(s0/60),H1=Math.min(24,Math.ceil(e0/60)),y=m=>(m/60-H0)*PX;
-    const n=new Date(),nm=n.getHours()*60+n.getMinutes();
-    let h="";for(let H=H0;H<=H1;H++)h+=`<div class="hr" style="top:${(H-H0)*PX}px"><span>${String(H).padStart(2,"0")}:00</span></div>`;
-    dayItems.forEach((i,idx)=>{const top=y(toMin(i.start))+1,ht=Math.max(24,y(toMin(i.end))-top-3),live=isToday&&toMin(i.start)<=nm&&nm<toMin(i.end);
-      h+=`<div class="blk ${i.kind} ${i.done?"done":""} ${ht<46?"compact":""} ${live?"live":""}" style="top:${top}px;height:${ht}px;animation-delay:${idx*30}ms">
-        ${i.kind==="tarefa"?`<input type="checkbox" class="chk" ${i.done?"checked":""} data-id="${i.id}" aria-label="Concluir: ${esc(i.title)}">`:`<span class="ico" aria-hidden="true">${ICON[i.kind]}</span>`}
-        <div class="inner"><b>${esc(i.title)}</b><span class="t">${i.start} – ${i.end} · ${dur(span(i))}</span></div></div>`});
-    if(isToday&&nm>=H0*60&&nm<=H1*60)h+=`<div class="nowline" style="top:${y(nm)}px"></div>`;
-    $("tl").style.height=((H1-H0)*PX+8)+"px";$("tl").innerHTML=h;
-    $("tl").querySelectorAll(".chk").forEach(c=>c.onchange=async()=>{await api(`/api/plan/${c.dataset.id}`,{method:"PATCH",body:JSON.stringify({done:c.checked})});
-      toast(c.checked?"Arrasou! Tarefa concluída 💜":"Tarefa reaberta");renderDay()});
+// ===================== relógio do servidor =====================
+const clock = {
+  tz: "America/Araguaina",
+  skewMs: 0, // diferença entre o relógio do servidor e o do aparelho
+  async sync() {
+    const r = await api("/api/now");
+    this.tz = r.tz;
+    this.skewMs = Date.parse(r.now) - Date.now();
+  },
+  /** Agora no fuso do servidor: { date: "AAAA-MM-DD", minutes, hour } */
+  now() {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", { timeZone: this.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+        .formatToParts(new Date(Date.now() + this.skewMs))
+        .map((p) => [p.type, p.value]),
+    );
+    const hour = Number(parts.hour), minute = Number(parts.minute), second = Number(parts.second);
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, hour, minutes: hour * 60 + minute + second / 60 };
+  },
+  today() { return this.now().date; },
+};
+
+// ===================== API =====================
+function errorMessage(detail, fallback) {
+  if (!detail) return fallback;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((e) => String(e.msg || e).replace(/^Value error, /, "")).join(" · ");
+  if (detail.message) return detail.message;
+  return fallback;
+}
+
+async function api(path, options = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  if (r.status === 401) {
+    location.href = "/login";
+    throw new Error("Faça login");
   }
-  const sum=kd=>dayItems.filter(i=>i.kind===kd).reduce((a,i)=>a+span(i),0);
-  const tdone=dayItems.filter(i=>i.kind==="tarefa"&&i.done).reduce((a,i)=>a+span(i),0);
-  const free=Math.max(0,toMin(settings.day_end||"22:00")-toMin(settings.day_start||"07:00")-dayItems.reduce((a,i)=>a+span(i),0));
-  const st=(bg,ic,l,v)=>`<div class="stat"><div class="ic" style="background:${bg}">${ic}</div><span>${l}</span><b>${v}</b></div>`;
-  $("dStats").innerHTML=st("var(--evento-bg)","📌","Compromissos",dur(sum("evento")))+st("var(--rotina-bg)","🔁","Rotinas",dur(sum("rotina")))
-    +st("var(--tarefa-bg)","🎯","Tarefas",dur(sum("tarefa")))+st("#f3edff","✅","Concluído",dur(tdone))+st("#e8f6ff","🌿","Tempo livre",dur(free));
+  if (!r.ok) {
+    let detail = null;
+    try { detail = (await r.json()).detail; } catch { /* corpo não-JSON */ }
+    const err = new Error(errorMessage(detail, `Erro ${r.status}`));
+    err.detail = detail;
+    throw err;
+  }
+  return r.status === 204 ? null : r.json();
 }
-$("dPrev").onclick=()=>{dCur.setDate(dCur.getDate()-1);renderDay()};
-$("dNext").onclick=()=>{dCur.setDate(dCur.getDate()+1);renderDay()};
-$("dToday").onclick=()=>{dCur=new Date();renderDay()};
 
-// ---------- mês ----------
-async function renderMonth(){
-  const y=mCur.getFullYear(),m=mCur.getMonth();
-  $("mTitle").textContent=mCur.toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
-  const first=new Date(y,m,1),start=new Date(first);start.setDate(1-((first.getDay()+6)%7));
-  const end=new Date(start);end.setDate(start.getDate()+41);
-  const items=await api(`/api/plan?start=${iso(start)}&end=${iso(end)}`);
-  const by={};items.forEach(i=>(by[i.date]=by[i.date]||[]).push(i));
-  const today=iso(new Date());let h=DOW.map(d=>`<div class="dow">${d}</div>`).join("");
-  const weeks=Math.ceil((((first.getDay()+6)%7)+new Date(y,m+1,0).getDate())/7)*7;
-  for(let i=0;i<weeks;i++){const d=new Date(start);d.setDate(start.getDate()+i);const k=iso(d),list=(by[k]||[]).filter(x=>x.kind!=="pausa");
-    const tmin=list.filter(x=>x.kind==="tarefa").reduce((a,x)=>a+span(x),0);
-    const sr=`${d.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"})}${list.length?"":", livre"}`;
-    h+=`<div class="cell ${d.getMonth()!==m?"out":""} ${k===today?"today":""}" data-d="${k}" role="button" tabindex="0"${k===today?' aria-current="date"':""}>
-      <span class="sr-only">${esc(sr)}:</span>
-      <div class="n" aria-hidden="true"><b>${d.getDate()}</b>${tmin?`<span>🎯 ${dur(tmin)}</span>`:""}</div>
-      ${list.slice(0,4).map(x=>`<div class="chip ${x.kind} ${x.done?"done":""}" title="${esc(x.start+"–"+x.end+" "+x.title)}">${x.start} ${esc(x.title)}</div>`).join("")}
-      ${list.length>4?`<div class="more">+${list.length-4} mais</div>`:""}
-      <div class="dots">${list.slice(0,6).map(x=>`<i style="background:var(--${x.kind})"></i>`).join("")}</div></div>`}
-  $("mGrid").innerHTML=h;
-  document.querySelectorAll(".cell").forEach(c=>{const open=()=>{dCur=parseISO(c.dataset.d);show("dia")};
-    c.onclick=open;c.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}}});
+/** Executa uma ação de tela mostrando o erro em vez de falhar em silêncio. */
+const safe = (fn) => async (...args) => {
+  try { return await fn(...args); } catch (e) { toast("Ops: " + e.message, 5000); }
+};
+
+/** Garante que só a resposta mais recente de cada tela seja desenhada (cliques rápidos). */
+const latest = {};
+const ticket = (name) => (latest[name] = (latest[name] || 0) + 1);
+const isLatest = (name, t) => latest[name] === t;
+
+// ===================== estado =====================
+const state = {
+  settings: {},
+  day: null, // dia aberto na aba "Hoje"
+  month: null, // { y, m } aberto na aba "Mês"
+  today: null, // "hoje" no fuso do servidor
+  dayItems: [],
+  todayItems: [],
+};
+
+// ===================== navegação =====================
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+
+function show(tab) {
+  document.querySelectorAll("[data-tab]").forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  ["dia", "mes", "add", "cfg"].forEach((t) => {
+    const s = $("tab-" + t);
+    s.classList.toggle("hide", t !== tab);
+    if (t === tab) { s.classList.remove("fade"); void s.offsetWidth; s.classList.add("fade"); }
+  });
+  ({ mes: renderMonth, dia: renderDay, add: renderLists, cfg: renderSettings })[tab]();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
-$("mPrev").onclick=()=>{mCur=new Date(mCur.getFullYear(),mCur.getMonth()-1,1);renderMonth()};
-$("mNext").onclick=()=>{mCur=new Date(mCur.getFullYear(),mCur.getMonth()+1,1);renderMonth()};
-$("mToday").onclick=()=>{mCur=new Date();renderMonth()};
 
-// ---------- adicionar ----------
-async function renderLists(){
-  const [ev,ro,ta]=await Promise.all(["events","routines","tasks"].map(t=>api("/api/"+t)));
-  const del=(t,id)=>`<button class="x" data-del-table="${t}" data-del-id="${id}" title="Excluir">✕</button>`;
-  const none=t=>`<li class="mut small">${t}</li>`;
-  $("lEvents").innerHTML=ev.length?ev.map(e=>`<li><span class="badge" style="background:var(--evento-bg);color:#c2185b">${br(e.date)}</span><span class="grow"><b>${esc(e.title)}</b><br><span class="mut small">${e.start} – ${e.end}${e.category==="google"?" · Google":""}</span></span>${del("events",e.id)}</li>`).join(""):none("Nenhum compromisso ainda.");
-  $("lRoutines").innerHTML=ro.length?ro.map(r=>`<li><span class="badge" style="background:var(--rotina-bg);color:#5b3fd6">${r.days.split(",").map(d=>DOW[d]).join(" · ")}</span><span class="grow"><b>${esc(r.title)}</b><br><span class="mut small">${r.start} – ${r.end}</span></span>${del("routines",r.id)}</li>`).join(""):none("Nenhuma rotina ainda.");
-  const P={1:"baixa",2:"média",3:"alta"};
-  $("lTasks").innerHTML=ta.length?ta.map(t=>`<li><span class="badge" style="background:var(--tarefa-bg);color:#0d7d6b">${dur(t.total_minutes)}</span><span class="grow"><b>${esc(t.title)}</b><br><span class="mut small">até ${br(t.deadline)} · prioridade ${P[t.priority]}${t.preferred!=="qualquer"?" · "+t.preferred.replace("manha","manhã"):""}${t.start_date?" · a partir de "+br(t.start_date):""}</span></span>${del("tasks",t.id)}</li>`).join(""):none("Nenhuma tarefa ainda.");
+// ===================== hoje (cartão do topo) =====================
+function renderHero() {
+  const now = clock.now();
+  const name = (state.settings.user_name || "").trim();
+  $("hello").textContent = now.hour < 12 ? "☀️ Bom dia" : now.hour < 18 ? "🌤️ Boa tarde" : "🌙 Boa noite";
+  $("greet").innerHTML = name ? `Oi, <span class="grad-text">${esc(name)}</span>! ✨` : `Seu dia, <span class="grad-text">organizado</span> ✨`;
+  $("todayDate").textContent = fmtDate(now.date, { weekday: "long", day: "numeric", month: "long" });
+
+  const items = state.todayItems, nm = now.minutes;
+  const cur = items.find((i) => toMin(i.start) <= nm && nm < toMin(i.end));
+  const next = items.find((i) => toMin(i.start) > nm);
+  let html;
+  if (cur) {
+    const pct = ((nm - toMin(cur.start)) / span(cur)) * 100;
+    html = `<div class="now"><div class="dot"></div><div class="grow"><b>${ICON[cur.kind] || ""} ${esc(cur.title)}</b>
+      <span class="left">faltam ${dur(toMin(cur.end) - nm)}</span> <span>· até ${cur.end}${next ? ` · depois: ${esc(next.title)}` : ""}</span>
+      <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+  } else if (next) {
+    html = `<div class="now"><div class="dot" style="background:var(--violet)"></div><div><b>Próxima: ${esc(next.title)}</b><span>às ${next.start} · em ${dur(toMin(next.start) - nm)}</span></div></div>`;
+  } else if (items.length) {
+    html = `<div class="now"><div class="dot" style="background:var(--rose)"></div><div><b>Dia concluído 💜</b><span>Hora de descansar.</span></div></div>`;
+  } else {
+    html = `<div class="now"><div class="dot" style="background:var(--sky)"></div><div><b>Nada por aqui ainda</b><span>Vá em <b>Adicionar</b> e conte o que tem no mês.</span></div></div>`;
+  }
+  $("curBox").innerHTML = html;
+
+  const tasks = items.filter((i) => i.kind === "tarefa");
+  const total = tasks.reduce((a, i) => a + span(i), 0);
+  const done = tasks.filter((i) => i.done).reduce((a, i) => a + span(i), 0);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  $("ringPct").textContent = pct + "%";
+  $("ringArc").style.strokeDashoffset = 351.86 * (1 - pct / 100);
+  $("ringSub").textContent = total ? `${dur(done)} de ${dur(total)}` : "sem tarefas hoje";
+
+  const count = (k) => items.filter((i) => i.kind === k).length;
+  $("heroChips").innerHTML = [["evento", "compromisso"], ["rotina", "rotina"], ["tarefa", "tarefa"]]
+    .filter(([k]) => count(k))
+    .map(([k, label]) => `<span class="pill"><i style="background:var(--${k})"></i>${count(k)} ${label}${count(k) > 1 ? "s" : ""}</span>`)
+    .join("");
 }
-document.addEventListener("click",async e=>{const b=e.target.closest("[data-del-table]");if(!b)return;
-  if(!confirm("Excluir? Sua rotina será reorganizada."))return;
-  await api(`/api/${b.dataset.delTable}/${b.dataset.delId}`,{method:"DELETE"});await gen(true);renderLists()});
-document.querySelectorAll(".excard").forEach(c=>c.onclick=()=>{const b=$("bulk");b.value=(b.value.trim()?b.value.trimEnd()+"\n":"")+c.dataset.ex;b.focus()});
-$("imp").onclick=async()=>{const text=$("bulk").value;if(!text.trim())return toast("Escreva algo primeiro 🙂");
-  if($("impReplace").checked&&!confirm("Apagar tudo e começar do zero?"))return;
-  try{const r=await api("/api/import",{method:"POST",body:JSON.stringify({text,replace:$("impReplace").checked})});
-    $("impRes").innerHTML=`<span class="pill" style="border-color:#bfeadf;background:#effbf7">✨ ${r.events} compromissos · ${r.routines} rotinas · ${r.tasks} tarefas · ${r.plan.created} blocos até ${br(r.plan.until)}</span>`
-      +(r.errors.length?`<div style="color:#c2185b;margin-top:10px;font-size:13px">${r.errors.map(esc).join("<br>")}</div>`:"");
-    if(!r.errors.length)$("bulk").value="";showWarnings(r.plan.warnings);renderLists();loadToday();toast("Tudo organizado! ✨");}catch(e){toast("Ops: "+e.message)}};
-$("gpull").onclick=async()=>{try{const r=await api("/api/gcal/pull",{method:"POST"});toast(`${r.imported} compromissos trazidos do Google`);await gen(true);renderLists()}catch(e){toast(e.message,6000)}};
 
-// ---------- ajustes ----------
-async function renderCfg(){settings=await api("/api/settings");const f=$("cfgForm");
-  Object.entries(settings).forEach(([k,v])=>{const el=f.querySelector(`[name=${k}]`);if(!el)return;el.type==="checkbox"?el.checked=v:el.value=v});
-  try{$("icsUrl").textContent=(await api("/api/ics-url")).url}catch{$("icsUrl").textContent=location.origin+"/calendar.ics"}}
-$("cfgSave").onclick=async()=>{const f=$("cfgForm"),b={};f.querySelectorAll("[name]").forEach(el=>b[el.name]=el.type==="checkbox"?el.checked:el.type==="number"?Number(el.value):el.value);
-  try{settings=await api("/api/settings",{method:"PUT",body:JSON.stringify(b)});await gen(true);renderHero();toast("Ajustes salvos e rotina reorganizada 💜")}catch(e){toast("Ops: "+e.message)}};
+async function loadToday() {
+  const t = ticket("today"), day = clock.today();
+  const items = await api(`/api/plan?start=${day}&end=${day}`);
+  if (!isLatest("today", t)) return;
+  state.todayItems = items;
+  renderHero();
+}
 
-// ---------- ações ----------
-async function gen(silent){const r=await api("/api/plan/generate",{method:"POST",body:"{}"});showWarnings(r.warnings);
-  if(!silent)toast(`✨ Mês organizado: ${r.created} blocos até ${br(r.until)}`);
-  await loadToday();if(!$("tab-mes").classList.contains("hide"))renderMonth();if(!$("tab-dia").classList.contains("hide"))renderDay();}
-$("gen").onclick=$("fab").onclick=()=>gen();
-$("logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});location.href="/login"};
-const testWa=async()=>{try{await api("/api/test",{method:"POST"});toast("Mensagem enviada no WhatsApp 📲")}catch(e){toast(e.message,5000)}};
-$("test").onclick=$("test2").onclick=testWa;
-const push=async()=>{try{toast("Enviando para o Google Agenda…");const r=await api("/api/gcal/push",{method:"POST"});toast(`🗓️ ${r.created} eventos no Google Agenda`,5000)}catch(e){toast(e.message,7000)}};
-$("gpush").onclick=$("gpush2").onclick=push;
+// ===================== dia =====================
+/** Minutos livres dentro do horário do dia (blocos sobrepostos contam uma vez só). */
+function freeMinutes(items, dayStart, dayEnd) {
+  const busy = items.map((i) => [Math.max(dayStart, toMin(i.start)), Math.min(dayEnd, toMin(i.end))]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  let used = 0, curStart = null, curEnd = null;
+  for (const [a, b] of busy) {
+    if (curEnd === null || a > curEnd) { if (curEnd !== null) used += curEnd - curStart; curStart = a; curEnd = b; }
+    else curEnd = Math.max(curEnd, b);
+  }
+  if (curEnd !== null) used += curEnd - curStart;
+  return Math.max(0, dayEnd - dayStart - used);
+}
 
-(async()=>{settings=await api("/api/settings");await renderDay();
-  setInterval(()=>{renderHero();if(!$("tab-dia").classList.contains("hide")&&iso(dCur)===iso(new Date())){const nl=document.querySelector(".nowline");if(nl)renderDay()}},30000);
-  setInterval(renderHero,1000*15);})();
+async function renderDay() {
+  const t = ticket("day"), day = state.day, isToday = day === clock.today();
+  const items = await api(`/api/plan?start=${day}&end=${day}`);
+  if (!isLatest("day", t)) return;
+  state.dayItems = items;
+  if (isToday) { state.todayItems = items; renderHero(); }
+
+  $("dTitle").textContent = isToday ? "Sua agenda de hoje" : fmtDate(day, { weekday: "long", day: "numeric", month: "long" });
+  drawTimeline(items, isToday);
+  drawDayStats(items);
+}
+
+function drawTimeline(items, isToday) {
+  const tl = $("tl");
+  if (!items.length) {
+    tl.style.height = "auto";
+    tl.innerHTML = `<div class="empty" style="margin-left:-58px"><div class="big">🌸</div>Dia livre! Aproveite.</div>`;
+    return;
+  }
+  const s0 = Math.min(toMin(state.settings.day_start || "07:00"), ...items.map((i) => toMin(i.start)));
+  const e0 = Math.max(toMin(state.settings.day_end || "22:00"), ...items.map((i) => toMin(i.end)));
+  const H0 = Math.floor(s0 / 60), H1 = Math.min(24, Math.ceil(e0 / 60));
+  const y = (m) => (m / 60 - H0) * PX_PER_HOUR;
+  const nm = clock.now().minutes;
+
+  let h = "";
+  for (let H = H0; H <= H1; H++) h += `<div class="hr" style="top:${(H - H0) * PX_PER_HOUR}px"><span>${String(H).padStart(2, "0")}:00</span></div>`;
+  items.forEach((i, idx) => {
+    const top = y(toMin(i.start)) + 1, height = Math.max(24, y(toMin(i.end)) - top - 3);
+    const live = isToday && toMin(i.start) <= nm && nm < toMin(i.end);
+    const control = i.kind === "tarefa"
+      ? `<input type="checkbox" class="chk" ${i.done ? "checked" : ""} data-id="${i.id}" aria-label="Concluir: ${esc(i.title)}">`
+      : `<span class="ico" aria-hidden="true">${ICON[i.kind]}</span>`;
+    h += `<div class="blk ${i.kind} ${i.done ? "done" : ""} ${height < 46 ? "compact" : ""} ${live ? "live" : ""}" style="top:${top}px;height:${height}px;animation-delay:${idx * 30}ms">
+      ${control}<div class="inner"><b>${esc(i.title)}</b><span class="t">${i.start} – ${i.end} · ${dur(span(i))}</span></div></div>`;
+  });
+  if (isToday && nm >= H0 * 60 && nm <= H1 * 60) h += `<div class="nowline" style="top:${y(nm)}px"></div>`;
+  tl.style.height = (H1 - H0) * PX_PER_HOUR + 8 + "px";
+  tl.innerHTML = h;
+  tl.querySelectorAll(".chk").forEach((c) => (c.onchange = () => toggleDone(c)));
+}
+
+async function toggleDone(checkbox) {
+  checkbox.disabled = true;
+  try {
+    await api(`/api/plan/${checkbox.dataset.id}`, { method: "PATCH", body: JSON.stringify({ done: checkbox.checked }) });
+    toast(checkbox.checked ? "Arrasou! Tarefa concluída 💜" : "Tarefa reaberta");
+    await renderDay();
+  } catch (e) {
+    checkbox.checked = !checkbox.checked; // volta ao estado real
+    toast("Não deu para salvar: " + e.message, 5000);
+  } finally {
+    checkbox.disabled = false;
+  }
+}
+
+function drawDayStats(items) {
+  const sum = (k) => items.filter((i) => i.kind === k).reduce((a, i) => a + span(i), 0);
+  const done = items.filter((i) => i.kind === "tarefa" && i.done).reduce((a, i) => a + span(i), 0);
+  const free = freeMinutes(items, toMin(state.settings.day_start || "07:00"), toMin(state.settings.day_end || "22:00"));
+  const stat = (bg, ic, label, value) => `<div class="stat"><div class="ic" style="background:${bg}">${ic}</div><span>${label}</span><b>${value}</b></div>`;
+  $("dStats").innerHTML =
+    stat("var(--evento-bg)", "📌", "Compromissos", dur(sum("evento"))) +
+    stat("var(--rotina-bg)", "🔁", "Rotinas", dur(sum("rotina"))) +
+    stat("var(--tarefa-bg)", "🎯", "Tarefas", dur(sum("tarefa"))) +
+    stat("#f3edff", "✅", "Concluído", dur(done)) +
+    stat("#e8f6ff", "🌿", "Tempo livre", dur(free));
+}
+
+$("dPrev").onclick = safe(() => { state.day = addDays(state.day, -1); return renderDay(); });
+$("dNext").onclick = safe(() => { state.day = addDays(state.day, 1); return renderDay(); });
+$("dToday").onclick = safe(() => { state.day = clock.today(); return renderDay(); });
+
+// ===================== mês =====================
+async function renderMonth() {
+  const t = ticket("month"), { y, m } = state.month;
+  const first = `${y}-${String(m + 1).padStart(2, "0")}-01`;
+  const start = addDays(first, -weekday0(first));
+  const daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const cells = Math.ceil((weekday0(first) + daysInMonth) / 7) * 7;
+  const items = await api(`/api/plan?start=${start}&end=${addDays(start, cells - 1)}`);
+  if (!isLatest("month", t)) return;
+
+  $("mTitle").textContent = fmtDate(first, { month: "long", year: "numeric" });
+  const byDay = {};
+  items.forEach((i) => (byDay[i.date] = byDay[i.date] || []).push(i));
+  const today = clock.today();
+  let h = DOW.map((d) => `<div class="dow">${d}</div>`).join("");
+  for (let n = 0; n < cells; n++) {
+    const k = addDays(start, n), d = isoToUTC(k);
+    const list = (byDay[k] || []).filter((x) => x.kind !== "pausa");
+    const taskMin = list.filter((x) => x.kind === "tarefa").reduce((a, x) => a + span(x), 0);
+    const label = `${fmtDate(k, { weekday: "long", day: "numeric", month: "long" })}${list.length ? "" : ", livre"}`;
+    h += `<div class="cell ${d.getUTCMonth() !== m ? "out" : ""} ${k === today ? "today" : ""}" data-d="${k}" role="button" tabindex="0"${k === today ? ' aria-current="date"' : ""}>
+      <span class="sr-only">${esc(label)}:</span>
+      <div class="n" aria-hidden="true"><b>${d.getUTCDate()}</b>${taskMin ? `<span>🎯 ${dur(taskMin)}</span>` : ""}</div>
+      ${list.slice(0, 4).map((x) => `<div class="chip ${x.kind} ${x.done ? "done" : ""}" title="${esc(x.start + "–" + x.end + " " + x.title)}">${x.start} ${esc(x.title)}</div>`).join("")}
+      ${list.length > 4 ? `<div class="more">+${list.length - 4} mais</div>` : ""}
+      <div class="dots">${list.slice(0, 6).map((x) => `<i style="background:var(--${x.kind})"></i>`).join("")}</div></div>`;
+  }
+  $("mGrid").innerHTML = h;
+  document.querySelectorAll(".cell").forEach((c) => {
+    const open = () => { state.day = c.dataset.d; show("dia"); };
+    c.onclick = open;
+    c.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+  });
+}
+
+const shiftMonth = (delta) => { const { y, m } = state.month; const d = new Date(Date.UTC(y, m + delta, 1)); state.month = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; };
+const currentMonth = () => { const [y, m] = clock.today().split("-").map(Number); return { y, m: m - 1 }; };
+$("mPrev").onclick = safe(() => { shiftMonth(-1); return renderMonth(); });
+$("mNext").onclick = safe(() => { shiftMonth(1); return renderMonth(); });
+$("mToday").onclick = safe(() => { state.month = currentMonth(); return renderMonth(); });
+
+// ===================== adicionar =====================
+async function renderLists() {
+  const [events, routines, tasks] = await Promise.all(["events", "routines", "tasks"].map((t) => api("/api/" + t)));
+  const del = (table, id) => `<button class="x" data-del-table="${table}" data-del-id="${id}" aria-label="Excluir" title="Excluir">✕</button>`;
+  const none = (text) => `<li class="mut small">${text}</li>`;
+  $("lEvents").innerHTML = events.length
+    ? events.map((e) => `<li><span class="badge" style="background:var(--evento-bg);color:#c2185b">${br(e.date)}</span><span class="grow"><b>${esc(e.title)}</b><br><span class="mut small">${e.start} – ${e.end}${e.category === "google" ? " · Google" : ""}</span></span>${del("events", e.id)}</li>`).join("")
+    : none("Nenhum compromisso ainda.");
+  $("lRoutines").innerHTML = routines.length
+    ? routines.map((r) => `<li><span class="badge" style="background:var(--rotina-bg);color:#5b3fd6">${r.days.split(",").map((d) => DOW[d]).join(" · ")}</span><span class="grow"><b>${esc(r.title)}</b><br><span class="mut small">${r.start} – ${r.end}</span></span>${del("routines", r.id)}</li>`).join("")
+    : none("Nenhuma rotina ainda.");
+  $("lTasks").innerHTML = tasks.length
+    ? tasks.map((t) => {
+        const extra = [PERIOD[t.preferred] && " · " + PERIOD[t.preferred], t.start_date && " · a partir de " + br(t.start_date)].filter(Boolean).join("");
+        return `<li><span class="badge" style="background:var(--tarefa-bg);color:#0d7d6b">${dur(t.total_minutes)}</span><span class="grow"><b>${esc(t.title)}</b><br><span class="mut small">até ${br(t.deadline)} · prioridade ${PRIORITY[t.priority]}${esc(extra)}</span></span>${del("tasks", t.id)}</li>`;
+      }).join("")
+    : none("Nenhuma tarefa ainda.");
+}
+
+document.addEventListener("click", safe(async (e) => {
+  const b = e.target.closest("[data-del-table]");
+  if (!b || !confirm("Excluir? Sua rotina será reorganizada.")) return;
+  await api(`/api/${b.dataset.delTable}/${b.dataset.delId}`, { method: "DELETE" });
+  await generate(true);
+  await renderLists();
+}));
+
+document.querySelectorAll(".excard").forEach((c) => (c.onclick = () => {
+  const box = $("bulk");
+  box.value = (box.value.trim() ? box.value.trimEnd() + "\n" : "") + c.dataset.ex;
+  box.focus();
+}));
+
+$("imp").onclick = async () => {
+  const text = $("bulk").value, replace = $("impReplace").checked;
+  if (!text.trim()) return toast("Escreva algo primeiro 🙂");
+  if (replace && !confirm("Apagar tudo e começar do zero?")) return;
+  try {
+    const r = await api("/api/import", { method: "POST", body: JSON.stringify({ text, replace }) });
+    $("impRes").innerHTML =
+      `<span class="pill" style="border-color:#bfeadf;background:#effbf7">✨ ${r.events} compromissos · ${r.routines} rotinas · ${r.tasks} tarefas · ${r.plan.created} blocos até ${br(r.plan.until)}</span>` +
+      (r.errors.length ? `<div style="color:#c2185b;margin-top:10px;font-size:13px">${r.errors.map(esc).join("<br>")}</div>` : "");
+    if (!r.errors.length) $("bulk").value = "";
+    showWarnings(r.plan.warnings);
+    await Promise.all([renderLists(), loadToday()]);
+    toast("Tudo organizado! ✨");
+  } catch (e) {
+    const errors = e.detail && e.detail.errors;
+    $("impRes").innerHTML = errors
+      ? `<div style="color:#c2185b;font-size:13px"><b>${esc(e.message)}</b><br>${errors.map(esc).join("<br>")}</div>`
+      : "";
+    toast("Ops: " + e.message, 5000);
+  }
+};
+
+$("gpull").onclick = safe(async () => {
+  const r = await api("/api/gcal/pull", { method: "POST" });
+  toast(`Google: ${r.imported} novos · ${r.updated} alterados · ${r.removed} removidos`);
+  await generate(true);
+  await renderLists();
+});
+
+// ===================== ajustes =====================
+async function renderSettings() {
+  state.settings = await api("/api/settings");
+  const form = $("cfgForm");
+  Object.entries(state.settings).forEach(([k, v]) => {
+    const el = form.querySelector(`[name=${k}]`);
+    if (!el) return;
+    if (el.type === "checkbox") el.checked = v; else el.value = v;
+  });
+  try { $("icsUrl").textContent = (await api("/api/ics-url")).url; } catch { $("icsUrl").textContent = location.origin + "/calendar.ics"; }
+}
+
+$("cfgSave").onclick = safe(async () => {
+  const body = {};
+  for (const el of $("cfgForm").querySelectorAll("[name]")) {
+    if (el.type === "number" && el.value.trim() === "") {
+      el.focus();
+      throw new Error(`preencha "${el.labels && el.labels[0] ? el.labels[0].textContent : el.name}"`);
+    }
+    body[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+  }
+  state.settings = await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+  await generate(true);
+  renderHero();
+  toast("Ajustes salvos e rotina reorganizada 💜");
+});
+
+// ===================== ações =====================
+async function generate(silent) {
+  const r = await api("/api/plan/generate", { method: "POST", body: "{}" });
+  showWarnings(r.warnings);
+  if (!silent) toast(`✨ Mês organizado: ${r.created} blocos até ${br(r.until)}`);
+  await loadToday();
+  if (!isHidden("tab-mes")) await renderMonth();
+  if (!isHidden("tab-dia")) await renderDay();
+}
+
+$("gen").onclick = $("fab").onclick = safe(() => generate(false));
+$("logout").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+$("logoutAll").onclick = safe(async () => {
+  if (!confirm("Sair de todos os aparelhos? Vai ser preciso digitar a senha de novo em cada um.")) return;
+  await api("/api/logout-all", { method: "POST" });
+  location.href = "/login";
+});
+$("test").onclick = $("test2").onclick = safe(async () => {
+  await api("/api/test", { method: "POST" });
+  toast("Mensagem enviada no WhatsApp 📲");
+});
+$("gpush").onclick = $("gpush2").onclick = safe(async () => {
+  toast("Enviando para o Google Agenda…");
+  const r = await api("/api/gcal/push", { method: "POST" });
+  toast(`🗓️ ${r.created} eventos no Google Agenda`, 5000);
+});
+
+// ===================== atualização periódica =====================
+/** A cada 30 s (e ao voltar para o app): acompanha a virada do dia e atualiza o "agora". */
+async function refresh() {
+  if (document.hidden) return;
+  const today = clock.today();
+  if (today !== state.today) {
+    const wasOnToday = state.day === state.today;
+    state.today = today;
+    if (wasOnToday) state.day = today;
+    await loadToday();
+  }
+  renderHero();
+  if (!isHidden("tab-dia") && state.day === today) await renderDay();
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) safe(refresh)(); });
+
+// ===================== início =====================
+safe(async () => {
+  await clock.sync();
+  state.today = state.day = clock.today();
+  state.month = currentMonth();
+  state.settings = await api("/api/settings");
+  await renderDay();
+  setInterval(safe(refresh), 30_000);
+  setInterval(() => clock.sync().catch(() => {}), 30 * 60_000); // ressincroniza o relógio a cada 30 min
+})();

@@ -15,52 +15,54 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
+from typing import TYPE_CHECKING
 
-from ..core.alerts import item_window
 from ..core.models import Event, PlanItem
+from ..core.timeutil import window
+
+if TYPE_CHECKING:
+    from ..config import Config
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
 TAG = "rotinaPlus"
 COLORS = {"evento": "11", "rotina": "9", "tarefa": "10", "pausa": "8"}  # vermelho, azul, verde, cinza
+MAX_TITLE = 200
 
 
-def _token():
-    return os.getenv("GOOGLE_TOKEN", "data/google_token.json")
+class NotAuthorized(RuntimeError):
+    """O Google Agenda ainda não foi autorizado neste servidor."""
 
 
-def _creds_file():
-    return os.getenv("GOOGLE_CREDENTIALS", "credentials.json")
-
-
-def get_service(interactive: bool = False):
+def get_service(cfg: Config, interactive: bool = False):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
+    token_path = cfg.google_token_path
     creds = None
-    if os.path.exists(_token()):
-        creds = Credentials.from_authorized_user_file(_token(), SCOPES)
-    elif os.getenv("GOOGLE_TOKEN_JSON"):  # produção: conteúdo do token gerado localmente
-        creds = Credentials.from_authorized_user_info(json.loads(os.environ["GOOGLE_TOKEN_JSON"]), SCOPES)
+    if os.path.exists(token_path):
+        creds = Credentials.from_authorized_user_file(token_path, SCOPES)
+    elif cfg.google_token_json:  # produção: conteúdo do token gerado localmente
+        creds = Credentials.from_authorized_user_info(json.loads(cfg.google_token_json), SCOPES)
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
     if not creds or not creds.valid:
         if not interactive:
-            raise RuntimeError("Google Agenda não autorizado. Rode no terminal: python -m app.infra.gcal auth")
+            raise NotAuthorized("Google Agenda não autorizado. Rode no terminal: python -m app.infra.gcal auth")
         from google_auth_oauthlib.flow import InstalledAppFlow
 
-        creds = InstalledAppFlow.from_client_secrets_file(_creds_file(), SCOPES).run_local_server(port=0)
+        creds = InstalledAppFlow.from_client_secrets_file(cfg.google_credentials, SCOPES).run_local_server(port=0)
     try:
-        os.makedirs(os.path.dirname(_token()) or ".", exist_ok=True)
-        with open(_token(), "w") as f:
+        os.makedirs(os.path.dirname(token_path) or ".", exist_ok=True)
+        with open(token_path, "w") as f:
             f.write(creds.to_json())
     except OSError:
         pass  # disco somente-leitura/efêmero: o token continua valendo via GOOGLE_TOKEN_JSON
     return build("calendar", "v3", credentials=creds, cache_discovery=False)
 
 
-def _range(start: date, end: date, tz):
+def _range(start: date, end: date, tz: tzinfo):
     return (
         datetime.combine(start, time.min, tzinfo=tz).isoformat(),
         datetime.combine(end + timedelta(days=1), time.min, tzinfo=tz).isoformat(),
@@ -98,7 +100,7 @@ def push_plan(
     for it in items:
         if it.kind == "pausa":
             continue
-        s, e = item_window(it, tz)
+        s, e = window(it.date, it.start, it.end, tz)
         body = {
             "summary": it.title,
             "description": f"[{it.kind}] Gerado pelo Rotina+",
@@ -113,8 +115,9 @@ def push_plan(
     return {"removed": removed, "created": created}
 
 
-def pull_events(service, tz, start: date, end: date, calendar_id: str = "primary") -> list[Event]:
-    """Lê seus compromissos do Google Agenda (ignora os que o próprio app criou)."""
+def pull_events(service, tz: tzinfo, start: date, end: date, calendar_id: str = "primary") -> list[Event]:
+    """Lê seus compromissos do Google Agenda (ignora os criados pelo app e os de dia inteiro).
+    Eventos que passam de um dia são cortados à meia-noite do primeiro dia."""
     tmin, tmax = _range(start, end, tz)
     out, page = [], None
     while True:
@@ -139,12 +142,15 @@ def pull_events(service, tz, start: date, end: date, calendar_id: str = "primary
                 continue
             ds = datetime.fromisoformat(s).astimezone(tz)
             de = datetime.fromisoformat(e).astimezone(tz)
+            if de <= ds:
+                continue
+            end_hm = de.strftime("%H:%M") if de.date() == ds.date() else "00:00"
             out.append(
                 Event(
-                    title=ev.get("summary", "(sem título)"),
+                    title=(ev.get("summary") or "(sem título)").strip()[:MAX_TITLE],
                     date=ds.date().isoformat(),
                     start=ds.strftime("%H:%M"),
-                    end=de.strftime("%H:%M"),
+                    end=end_hm,
                     category="google",
                     notes=ev["id"],
                 )
@@ -157,8 +163,14 @@ def pull_events(service, tz, start: date, end: date, calendar_id: str = "primary
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["auth"]:
-        get_service(interactive=True)
-        print("✅ Google Agenda autorizado. Token salvo em", _token())
+        from dotenv import load_dotenv
+
+        from ..config import Config
+
+        load_dotenv()
+        cfg = Config.from_env()
+        get_service(cfg, interactive=True)
+        print("✅ Google Agenda autorizado. Token salvo em", cfg.google_token_path)
         print("   Para produção, copie o conteúdo desse arquivo para a variável GOOGLE_TOKEN_JSON.")
     else:
         print("Uso: python -m app.infra.gcal auth")

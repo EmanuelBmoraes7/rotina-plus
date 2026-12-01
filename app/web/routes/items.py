@@ -30,7 +30,7 @@ def _register(table: str, schema, model) -> None:
 
     @router.put(f"/{table}/{{item_id}}", name=f"update_{table}")
     def update_item(item_id: int, body: schema):  # type: ignore[valid-type]
-        if not any(o.id == item_id for o in db.list_(table)):
+        if db.get(table, item_id) is None:
             raise HTTPException(404, "não encontrado")
         return db.update(table, item_id, model(**body.model_dump()))
 

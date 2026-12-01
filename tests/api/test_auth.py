@@ -103,7 +103,7 @@ def test_escrita_invalida_o_cache_do_agendador(logged_client):
 
 
 def test_config_le_variaveis_de_ambiente(monkeypatch):
-    monkeypatch.setenv("APP_PASSWORD", "abc")
+    monkeypatch.setenv("APP_PASSWORD", "uma-senha-bem-longa")
     monkeypatch.setenv("SESSION_DAYS", "30")
     monkeypatch.setenv("RENDER", "true")
     cfg = Config.from_env()

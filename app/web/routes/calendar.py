@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from ...config import Config
+from ...infra.gcal import NotAuthorized
 from ...services import calendar as calendar_service
 from ..deps import get_config
 from ..security import ics_token
@@ -34,7 +35,7 @@ def ics_url(request: Request, cfg: Config = Depends(get_config)):
 def gcal_push(cfg: Config = Depends(get_config)):
     try:
         return calendar_service.push_to_google(cfg)
-    except RuntimeError as e:
+    except NotAuthorized as e:
         raise HTTPException(400, str(e)) from e
 
 
@@ -42,5 +43,5 @@ def gcal_push(cfg: Config = Depends(get_config)):
 def gcal_pull(cfg: Config = Depends(get_config)):
     try:
         return calendar_service.pull_from_google(cfg)
-    except RuntimeError as e:
+    except NotAuthorized as e:
         raise HTTPException(400, str(e)) from e

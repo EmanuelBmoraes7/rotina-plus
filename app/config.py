@@ -11,9 +11,11 @@ import os
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 log = logging.getLogger(__name__)
+
+MIN_PASSWORD_LENGTH = 12
 
 
 def _env(name: str, default: str = "") -> str:
@@ -49,6 +51,22 @@ class Config:
     twilio_token: str = ""
     twilio_from: str = ""
     twilio_to: str = ""
+    # Google Agenda (opcional)
+    google_credentials: str = "credentials.json"
+    google_token_path: str = "data/google_token.json"  # noqa: S105 (caminho de arquivo, não senha)
+    google_token_json: str = ""
+
+    def __post_init__(self) -> None:
+        try:
+            ZoneInfo(self.tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"TZ_NAME inválido: {self.tz_name!r}") from None
+        if not 5 <= self.check_every_seconds <= 120:
+            raise ValueError("CHECK_EVERY_SECONDS deve ficar entre 5 e 120 (a tolerância dos avisos é 3 min)")
+        if not 1 <= self.cache_refresh_minutes <= 24 * 60:
+            raise ValueError("CACHE_REFRESH_MINUTES deve ficar entre 1 e 1440")
+        if not 1 <= self.session_days <= 3650:
+            raise ValueError("SESSION_DAYS deve ficar entre 1 e 3650")
 
     @property
     def tz(self) -> ZoneInfo:
@@ -68,6 +86,11 @@ class Config:
             secret = secrets.token_urlsafe(32)
             log.warning("SECRET_KEY não definida — usando uma temporária (o login cai a cada reinício).")
         on_render = bool(os.getenv("RENDER"))
+        password = os.getenv("APP_PASSWORD", "")
+        if on_render and len(password.strip()) < MIN_PASSWORD_LENGTH:
+            raise RuntimeError(
+                f"APP_PASSWORD é obrigatória em produção e precisa ter pelo menos {MIN_PASSWORD_LENGTH} caracteres."
+            )
         return cls(
             database_url=_env("DATABASE_URL"),
             db_path=_env("DB_PATH", "data/rotina.db"),
@@ -75,7 +98,7 @@ class Config:
             scheduler_enabled=_bool("SCHEDULER_ENABLED", True),
             check_every_seconds=int(_env("CHECK_EVERY_SECONDS", "30")),
             cache_refresh_minutes=int(_env("CACHE_REFRESH_MINUTES", "60")),
-            app_password=os.getenv("APP_PASSWORD", ""),
+            app_password=password,
             secret_key=secret,
             session_days=int(_env("SESSION_DAYS", "365")),
             cookie_secure=_bool("COOKIE_SECURE", on_render),
@@ -86,4 +109,7 @@ class Config:
             twilio_token=_env("TWILIO_AUTH_TOKEN"),
             twilio_from=_env("TWILIO_WHATSAPP_FROM"),
             twilio_to=_env("TWILIO_WHATSAPP_TO"),
+            google_credentials=_env("GOOGLE_CREDENTIALS", "credentials.json"),
+            google_token_path=_env("GOOGLE_TOKEN", "data/google_token.json"),
+            google_token_json=os.getenv("GOOGLE_TOKEN_JSON", ""),
         )

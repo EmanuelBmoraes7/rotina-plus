@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ...config import Config
+from ...infra import db
 from ..deps import get_config, get_limiter
 from ..schemas import LoginIn
 from ..security import LoginLimiter, check_password, client_ip, is_authenticated, start_session
@@ -25,6 +26,14 @@ def login(
     limiter.success(ip)
     start_session(request, cfg)
     return {"ok": True, "session_days": cfg.session_days}
+
+
+@router.post("/logout-all")
+def logout_all(request: Request):
+    """Sai de todos os aparelhos: invalida todas as sessões emitidas até agora."""
+    request.app.state.session_epoch = db.bump_session_epoch()
+    request.session.clear()
+    return {"ok": True}
 
 
 @router.post("/logout")

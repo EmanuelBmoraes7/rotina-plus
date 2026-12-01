@@ -41,6 +41,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         db.init()
+        app.state.session_epoch = db.get_session_epoch()
         if config.scheduler_enabled:
             scheduler.start()
         log.info(
@@ -61,6 +62,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.notifier = notifier
     app.state.scheduler = scheduler
     app.state.login_limiter = security.LoginLimiter()
+    app.state.session_epoch = 0
+    security.harden_logging()
 
     @app.middleware("http")
     async def refresh_scheduler_on_write(request: Request, call_next):

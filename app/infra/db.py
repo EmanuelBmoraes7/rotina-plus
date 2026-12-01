@@ -32,6 +32,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from ..core.models import Event, PlanItem, Routine, Settings, Task
+from ..core.timeutil import span
 
 metadata = MetaData()
 
@@ -169,11 +170,33 @@ def list_(table: str):
         return [_obj(MODELS[table], r) for r in c.execute(select(t).order_by(*ORDER[table]))]
 
 
+def get(table: str, oid: int):
+    t = TABLES[table]
+    with engine().connect() as c:
+        row = c.execute(select(t).where(t.c.id == oid)).first()
+    return _obj(MODELS[table], row) if row else None
+
+
+def _insert(conn, table: str, obj):
+    res = conn.execute(sa_insert(TABLES[table]).values(**_values(MODELS[table], obj)))
+    obj.id = res.inserted_primary_key[0]
+    return obj
+
+
 def insert(table: str, obj):
     with engine().begin() as c:
-        res = c.execute(sa_insert(TABLES[table]).values(**_values(MODELS[table], obj)))
-        obj.id = res.inserted_primary_key[0]
-    return obj
+        return _insert(c, table, obj)
+
+
+def import_batch(objects: dict[str, list], replace: bool = False) -> None:
+    """Grava eventos/rotinas/tarefas numa única transação: ou entra tudo, ou nada muda."""
+    with engine().begin() as c:
+        if replace:
+            for t in (events, routines, tasks, plan_items):
+                c.execute(sa_delete(t))
+        for table in ("events", "routines", "tasks"):
+            for obj in objects.get(table, []):
+                _insert(c, table, obj)
 
 
 def update(table: str, oid: int, obj):
@@ -190,20 +213,39 @@ def delete(table: str, oid: int):
         c.execute(sa_delete(t).where(t.c.id == oid))
 
 
-# ---------- Configurações ----------
-def get_settings() -> Settings:
+# ---------- Chave-valor (configurações, época das sessões) ----------
+def get_kv(key: str) -> str | None:
     with engine().connect() as c:
-        raw = c.execute(select(kv.c.value).where(kv.c.key == "settings")).scalar()
+        return c.execute(select(kv.c.value).where(kv.c.key == key)).scalar()
+
+
+def set_kv(key: str, value: str) -> None:
+    with engine().begin() as c:
+        c.execute(sa_delete(kv).where(kv.c.key == key))
+        c.execute(sa_insert(kv).values(key=key, value=value))
+
+
+def get_settings() -> Settings:
+    raw = get_kv("settings")
     base = asdict(Settings())
     if raw:
         base.update({k: v for k, v in json.loads(raw).items() if k in base})
     return Settings(**base)
 
 
-def save_settings(s: Settings):
-    with engine().begin() as c:
-        c.execute(sa_delete(kv).where(kv.c.key == "settings"))
-        c.execute(sa_insert(kv).values(key="settings", value=json.dumps(asdict(s))))
+def save_settings(s: Settings) -> None:
+    set_kv("settings", json.dumps(asdict(s)))
+
+
+def get_session_epoch() -> int:
+    raw = get_kv("session_epoch")
+    return int(raw) if raw and raw.isdigit() else 0
+
+
+def bump_session_epoch() -> int:
+    epoch = get_session_epoch() + 1
+    set_kv("session_epoch", str(epoch))
+    return epoch
 
 
 # ---------- Plano ----------
@@ -213,10 +255,24 @@ def plan_between(start: str, end: str) -> list[PlanItem]:
         return [_obj(PlanItem, r) for r in c.execute(q)]
 
 
-def _span(start: str, end: str) -> int:
-    sh, sm = map(int, start.split(":"))
-    eh, em = map(int, end.split(":"))
-    return (eh * 60 + em) - (sh * 60 + sm)
+def all_plan() -> list[PlanItem]:
+    with engine().connect() as c:
+        return [
+            _obj(PlanItem, r) for r in c.execute(select(plan_items).order_by(plan_items.c.date, plan_items.c.start))
+        ]
+
+
+def get_plan_item(pid: int) -> PlanItem | None:
+    with engine().connect() as c:
+        row = c.execute(select(plan_items).where(plan_items.c.id == pid)).first()
+    return _obj(PlanItem, row) if row else None
+
+
+def done_items_from(day: str) -> list[PlanItem]:
+    """Blocos já marcados como feitos de `day` em diante (continuam ocupando o horário)."""
+    q = select(plan_items).where(and_(plan_items.c.done.is_(True), plan_items.c.date >= day))
+    with engine().connect() as c:
+        return [_obj(PlanItem, r) for r in c.execute(q)]
 
 
 def done_minutes() -> dict[int, int]:
@@ -226,7 +282,7 @@ def done_minutes() -> dict[int, int]:
     out: dict[int, int] = {}
     with engine().connect() as c:
         for ref, s, e in c.execute(q):
-            out[ref] = out.get(ref, 0) + _span(s, e)
+            out[ref] = out.get(ref, 0) + span(s, e)
     return out
 
 
@@ -273,7 +329,7 @@ def export_all() -> dict:
         "exported_at": datetime.now(UTC).isoformat(),
         "settings": asdict(get_settings()),
         **{name: [asdict(o) for o in list_(name)] for name in TABLES},
-        "plan": [asdict(i) for i in plan_between("0000-00-00", "9999-99-99")],
+        "plan": [asdict(i) for i in all_plan()],
     }
 
 
