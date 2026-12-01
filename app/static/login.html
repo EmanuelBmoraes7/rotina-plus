@@ -12,51 +12,225 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#2b2142;--mut:#958cab;--line:#eee7f7;--grad:linear-gradient(135deg,#ff86b8 0%,#b18cff 52%,#7fd3fb 100%)}
-*{box-sizing:border-box}
+:root{
+  --ink:#2b2142;--ink2:#4a3f63;--mut:#958cab;--line:#eee7f7;--violet:#9b6bff;--rose:#ff6fa5;
+  --grad:linear-gradient(135deg,#ff86b8 0%,#b18cff 52%,#7fd3fb 100%);
+  --tarefa:#18b79e;--tarefa-bg:#e0f8f2;--evento-bg:#ffe9f1;--rotina-bg:#f0ebff;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;min-height:100%}
 body{font-family:"Plus Jakarta Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#fbf8ff;
-  min-height:100vh;display:grid;place-items:center;padding:24px}
-body:before{content:"";position:fixed;inset:-20%;z-index:-2;
-  background:radial-gradient(40% 35% at 12% 10%,#ffd6e8 0,transparent 60%),radial-gradient(38% 35% at 90% 5%,#e3d7ff 0,transparent 60%),
-             radial-gradient(45% 40% at 80% 95%,#d4f1ff 0,transparent 60%);animation:f 22s ease-in-out infinite alternate}
-@keyframes f{to{transform:translate3d(-3%,2%,0) scale(1.05)}}
-.card{width:100%;max-width:400px;padding:36px 30px;border-radius:26px;background:rgba(255,255,255,.75);backdrop-filter:blur(18px);
-  -webkit-backdrop-filter:blur(18px);border:1px solid #fff;box-shadow:0 20px 50px -20px rgba(120,80,190,.35);text-align:center;animation:in .5s ease both}
-@keyframes in{from{opacity:0;transform:translateY(10px)}}
-img{width:64px;height:64px;border-radius:20px;box-shadow:0 10px 24px -8px rgba(155,107,255,.6)}
-h1{margin:16px 0 4px;font-size:28px;letter-spacing:-.03em}
-.g{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
-p{margin:0 0 24px;color:var(--mut);font-size:14.5px}
-input{width:100%;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:#fff;font:inherit;font-size:16px;outline:none;transition:.2s}
-input:focus{border-color:#c7b3f7;box-shadow:0 0 0 4px rgba(177,140,255,.18)}
-button{width:100%;margin-top:12px;border:0;border-radius:14px;padding:14px;font:inherit;font-weight:700;font-size:15px;color:#fff;
-  background:var(--grad);box-shadow:0 10px 24px -10px rgba(155,107,255,.9);cursor:pointer;transition:.2s}
-button:hover{transform:translateY(-2px)}button:disabled{opacity:.6;transform:none}
-.err{min-height:20px;margin-top:12px;font-size:13.5px;font-weight:600;color:#d6336c}
+  min-height:100vh;min-height:100dvh;display:flex;overflow-x:hidden}
+button,input{font:inherit;color:inherit}
+
+/* ---------- vitrine (lado colorido) ---------- */
+.show{position:relative;flex:1.1;min-height:100vh;overflow:hidden;background:var(--grad);background-size:200% 200%;
+  animation:hue 14s ease-in-out infinite alternate;display:flex;flex-direction:column;justify-content:center;padding:56px 64px;color:#fff}
+@keyframes hue{to{background-position:100% 100%}}
+.show:before{content:"";position:absolute;inset:0;opacity:.35;
+  background-image:radial-gradient(rgba(255,255,255,.55) 1.2px,transparent 1.2px);background-size:24px 24px;
+  mask-image:radial-gradient(ellipse at 30% 40%,#000 10%,transparent 70%)}
+.blob{position:absolute;border-radius:50%;filter:blur(40px);opacity:.55;animation:drift 16s ease-in-out infinite alternate}
+.b1{width:340px;height:340px;background:#ffd1e6;top:-80px;left:-60px}
+.b2{width:300px;height:300px;background:#c7b2ff;bottom:-90px;right:-40px;animation-delay:-6s}
+.b3{width:220px;height:220px;background:#bfeaff;top:40%;left:55%;animation-delay:-11s}
+@keyframes drift{to{transform:translate(40px,30px) scale(1.15)}}
+.show>*:not(.blob){position:relative}
+.brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:22px;letter-spacing:-.02em;margin-bottom:auto}
+.brand img{width:44px;height:44px;border-radius:14px;box-shadow:0 10px 24px -8px rgba(60,20,120,.45);border:2px solid rgba(255,255,255,.6)}
+.headline{font-size:clamp(30px,3.4vw,46px);line-height:1.08;letter-spacing:-.035em;margin:32px 0 14px;font-weight:800;max-width:520px}
+.headline em{font-style:normal;background:rgba(255,255,255,.22);padding:0 10px;border-radius:12px}
+.sub{font-size:16px;opacity:.92;max-width:440px;line-height:1.55;margin:0}
+
+/* cartões flutuantes */
+.stack{position:relative;height:270px;margin:40px 0 auto;max-width:480px}
+.fc{position:absolute;display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:18px;
+  background:rgba(255,255,255,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--ink);
+  box-shadow:0 18px 40px -16px rgba(50,20,110,.45);border:1px solid rgba(255,255,255,.9);animation:bob 6s ease-in-out infinite;
+  opacity:0;animation:rise .7s cubic-bezier(.2,.8,.2,1) forwards,bob 6s ease-in-out .7s infinite}
+.fc .ic{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:19px;flex-shrink:0}
+.fc b{display:block;font-size:14px}.fc span{font-size:12.5px;color:var(--mut);font-weight:500}
+.fc .bar{height:5px;border-radius:9px;background:#efe9fa;margin-top:7px;overflow:hidden;width:170px}
+.fc .bar i{display:block;height:100%;width:68%;background:var(--grad);border-radius:9px;animation:fill 3.5s ease-in-out infinite alternate}
+@keyframes fill{from{width:40%}to{width:82%}}
+.c1{top:0;left:0;animation-delay:.15s,.85s}
+.c2{top:96px;left:90px;animation-delay:.35s,2.2s}
+.c3{top:186px;left:20px;animation-delay:.55s,3.6s}
+@keyframes rise{from{opacity:0;transform:translateY(24px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.wa{background:#e6f8ec}.chk{width:22px;height:22px;border-radius:50%;background:var(--tarefa);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:800}
+.feats{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.feats span{font-size:13px;font-weight:700;padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(6px)}
+
+/* ---------- formulário ---------- */
+.side{flex:1;display:flex;align-items:center;justify-content:center;padding:40px 28px;position:relative}
+.side:before{content:"";position:absolute;inset:0;z-index:-1;
+  background:radial-gradient(40% 35% at 85% 10%,#ffe3ef 0,transparent 60%),radial-gradient(45% 40% at 10% 95%,#e8f6ff 0,transparent 60%)}
+.form{width:100%;max-width:380px;animation:in .6s ease both}
+@keyframes in{from{opacity:0;transform:translateY(12px)}}
+.hello{font-size:13px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--violet)}
+h1{font-size:34px;letter-spacing:-.035em;margin:8px 0 6px;line-height:1.1}
+.grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--mut);margin:0 0 30px;font-size:15px}
+label{display:block;font-size:13px;font-weight:700;color:var(--ink2);margin-bottom:8px}
+.field{position:relative}
+.field svg.lock{position:absolute;left:16px;top:50%;transform:translateY(-50%);width:19px;height:19px;color:#b6a6d8}
+input{width:100%;padding:16px 52px 16px 46px;border-radius:16px;border:1.5px solid var(--line);background:#fff;font-size:16px;outline:none;transition:.2s;
+  box-shadow:0 2px 0 rgba(155,107,255,.03)}
+input:focus{border-color:#c4aef6;box-shadow:0 0 0 5px rgba(177,140,255,.16)}
+input::placeholder{color:#b9b1cb}
+.eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;background:transparent;border-radius:11px;
+  cursor:pointer;color:var(--mut);display:grid;place-items:center}
+.eye:hover{background:#f5f0fd;color:var(--violet)}.eye svg{width:20px;height:20px}
+.caps{display:none;margin-top:8px;font-size:12.5px;font-weight:700;color:#c77a12}
+.caps.on{display:block}
+.btn{width:100%;margin-top:18px;border:0;border-radius:16px;padding:16px;font-weight:800;font-size:15.5px;color:#fff;cursor:pointer;
+  background:var(--grad);background-size:160% 160%;box-shadow:0 14px 30px -12px rgba(155,107,255,.95);transition:.25s;
+  display:flex;align-items:center;justify-content:center;gap:10px;position:relative;overflow:hidden}
+.btn:hover{transform:translateY(-2px);background-position:100% 0;box-shadow:0 18px 34px -12px rgba(155,107,255,1)}
+.btn:active{transform:translateY(0)}
+.btn:after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);
+  transform:skewX(-20deg);animation:shine 4s ease-in-out infinite}
+@keyframes shine{0%,70%{left:-60%}100%{left:130%}}
+.btn:disabled{opacity:.75;cursor:wait;transform:none}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.45);border-top-color:#fff;animation:sp .7s linear infinite;display:none}
+.btn.loading .spin{display:block}.btn.loading .lbl{opacity:.9}
+@keyframes sp{to{transform:rotate(360deg)}}
+.err{display:flex;gap:8px;align-items:center;margin-top:0;padding:0 14px;max-height:0;overflow:hidden;border-radius:14px;background:#fff0f5;
+  border:0 solid #ffd3e2;color:#c2185b;font-size:13.5px;font-weight:600;opacity:0;transition:.3s;pointer-events:none}
+.err.on{opacity:1;max-height:90px;margin-top:14px;padding:12px 14px;border-width:1px}
+.shake{animation:shake .45s}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.ok{display:none;text-align:center;padding:20px 0}
+.ok .big{width:72px;height:72px;border-radius:50%;margin:0 auto 14px;background:var(--grad);display:grid;place-items:center;color:#fff;font-size:34px;
+  box-shadow:0 14px 30px -10px rgba(155,107,255,.9);animation:pop .45s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes pop{from{transform:scale(.4);opacity:0}}
+.tips{margin-top:28px;display:flex;gap:10px;align-items:flex-start;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.7);border:1px solid var(--line);
+  font-size:13px;color:var(--ink2);line-height:1.5}
+.tips b{color:var(--ink)}
+.foot{margin-top:26px;text-align:center;font-size:12.5px;color:#b0a7c4}
+
+/* ---------- celular ---------- */
+.mhero{display:none}
+@media(max-width:900px){
+  body{flex-direction:column}
+  .show{display:none}
+  .mhero{display:block;position:relative;overflow:hidden;background:var(--grad);background-size:200% 200%;animation:hue 14s ease-in-out infinite alternate;
+    padding:calc(28px + env(safe-area-inset-top)) 24px 70px;color:#fff;border-radius:0 0 34px 34px}
+  .mhero:before{content:"";position:absolute;inset:0;opacity:.3;background-image:radial-gradient(rgba(255,255,255,.6) 1.2px,transparent 1.2px);background-size:22px 22px}
+  .mhero>*{position:relative}
+  .mhero .brand{margin:0;font-size:20px}.mhero .brand img{width:40px;height:40px}
+  .mstack{position:relative;height:150px;margin-top:22px}
+  .mstack .fc{padding:11px 13px;border-radius:16px}.mstack .fc .ic{width:34px;height:34px;font-size:16px;border-radius:11px}
+  .mstack .fc b{font-size:13px}.mstack .fc span{font-size:11.5px}.mstack .bar{width:120px}
+  .mstack .c1{top:0;left:0}.mstack .c2{top:58px;right:0;left:auto}.mstack .c3{top:110px;left:14px}
+  .side{padding:0 22px 40px;margin-top:-38px;align-items:flex-start}
+  .side:before{display:none}
+  .form{background:rgba(255,255,255,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid #fff;border-radius:26px;
+    padding:26px 22px 24px;box-shadow:0 22px 50px -22px rgba(110,70,190,.4)}
+  h1{font-size:28px}.lead{margin-bottom:22px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.fc{opacity:1}}
 </style>
 </head>
 <body>
-<form class="card" id="f">
-  <img src="/icon.svg" alt="">
-  <h1>Rotina<span class="g">+</span></h1>
-  <p>organize seu dia, do seu jeito ✨</p>
-  <input type="password" id="pw" placeholder="Sua senha" autocomplete="current-password" required autofocus>
-  <button type="submit" id="btn">Entrar</button>
-  <div class="err" id="err"></div>
-</form>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10.5" width="16" height="10.5" rx="3"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</svg>
+
+<!-- vitrine (computador) -->
+<aside class="show" aria-hidden="true">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+  <div class="brand"><img src="/icon.svg" alt="">Rotina+</div>
+  <h2 class="headline">Seu mês organizado <em>hora a hora</em> sem esforço.</h2>
+  <p class="sub">Conte o que você tem pra fazer. O Rotina+ encaixa tudo nos seus horários livres e te avisa no WhatsApp antes de cada coisa acabar.</p>
+  <div class="stack">
+    <div class="fc c1"><div class="ic" style="background:var(--evento-bg)">☕</div>
+      <div><b>Café com a amiga</b><span class="mins">faltam 20 min · até 10:30</span><div class="bar"><i></i></div></div></div>
+    <div class="fc c2"><div class="ic wa">💬</div>
+      <div><b>⏳ Faltam 20 min para terminar</b><span>Aviso no WhatsApp · agora</span></div></div>
+    <div class="fc c3"><div class="chk">✓</div>
+      <div><b>Tarefa concluída</b><span>Estudar para a prova · 1h</span></div></div>
+  </div>
+  <div class="feats"><span>✨ Organiza sozinho</span><span>📲 Avisa no WhatsApp</span><span>🗓️ Sincroniza com a agenda</span></div>
+</aside>
+
+<!-- topo (celular) -->
+<header class="mhero" aria-hidden="true">
+  <div class="brand"><img src="/icon.svg" alt="">Rotina+</div>
+  <div class="mstack">
+    <div class="fc c1"><div class="ic" style="background:var(--evento-bg)">☕</div><div><b>Café com a amiga</b><span>faltam 20 min</span><div class="bar"><i></i></div></div></div>
+    <div class="fc c2"><div class="ic wa">💬</div><div><b>Aviso no WhatsApp</b><span>agora</span></div></div>
+    <div class="fc c3"><div class="chk">✓</div><div><b>Tarefa concluída</b><span>Estudar · 1h</span></div></div>
+  </div>
+</header>
+
+<main class="side">
+  <form class="form" id="f" novalidate>
+    <div id="formBody">
+      <div class="hello" id="hello">Olá</div>
+      <h1>Bem-vinda de <span class="grad">volta</span> 💜</h1>
+      <p class="lead">Entre para ver como está o seu dia.</p>
+
+      <label for="pw">Senha</label>
+      <div class="field">
+        <svg class="lock"><use href="#i-lock"/></svg>
+        <input type="password" id="pw" placeholder="Digite sua senha" autocomplete="current-password" required autofocus>
+        <button type="button" class="eye" id="eye" aria-label="Mostrar senha"><svg><use href="#i-eye"/></svg></button>
+      </div>
+      <div class="caps" id="caps">⇪ Caps Lock está ligado</div>
+
+      <button type="submit" class="btn" id="btn"><span class="spin"></span><span class="lbl">Entrar</span><svg width="18" height="18" class="arr"><use href="#i-arrow"/></svg></button>
+      <div class="err" id="err" role="alert"><span>⚠️</span><span id="errMsg"></span></div>
+
+      <div class="tips"><span>📱</span><div><b>Dica:</b> depois de entrar, toque em <b>Adicionar à tela inicial</b> no navegador e use o Rotina+ como um app.</div></div>
+    </div>
+    <div class="ok" id="ok"><div class="big">✓</div><b style="font-size:18px">Tudo certo!</b><p class="lead" style="margin:6px 0 0">Abrindo sua agenda…</p></div>
+    <div class="foot">Rotina+ · organize seu dia, do seu jeito</div>
+  </form>
+</main>
+
 <script>
-document.getElementById("f").onsubmit = async e => {
+const $ = id => document.getElementById(id);
+const h = new Date().getHours();
+$("hello").textContent = h < 12 ? "☀️ Bom dia" : h < 18 ? "🌤️ Boa tarde" : "🌙 Boa noite";
+
+$("eye").onclick = () => {
+  const show = $("pw").type === "password";
+  $("pw").type = show ? "text" : "password";
+  $("eye").setAttribute("aria-label", show ? "Esconder senha" : "Mostrar senha");
+  $("eye").querySelector("use").setAttribute("href", show ? "#i-eyeoff" : "#i-eye");
+  $("pw").focus();
+};
+const caps = e => { if (e.getModifierState) $("caps").classList.toggle("on", e.getModifierState("CapsLock")); };
+$("pw").addEventListener("keydown", caps); $("pw").addEventListener("keyup", caps);
+$("pw").addEventListener("input", () => $("err").classList.remove("on"));
+
+function fail(msg) {
+  $("errMsg").textContent = msg; $("err").classList.add("on");
+  const f = $("f"); f.classList.remove("shake"); void f.offsetWidth; f.classList.add("shake");
+  $("pw").select();
+}
+
+$("f").onsubmit = async e => {
   e.preventDefault();
-  const btn = document.getElementById("btn"), err = document.getElementById("err");
-  btn.disabled = true; err.textContent = "";
+  const pw = $("pw").value;
+  if (!pw) return fail("Digite sua senha 🙂");
+  const btn = $("btn"); btn.disabled = true; btn.classList.add("loading"); $("err").classList.remove("on");
   try {
-    const r = await fetch("/api/login", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({password: document.getElementById("pw").value})});
-    if (r.ok) { location.href = "/"; return; }
-    err.textContent = (await r.json().catch(() => ({}))).detail || "Não foi possível entrar";
-  } catch { err.textContent = "Sem conexão. Tente de novo."; }
-  btn.disabled = false;
+    const r = await fetch("/api/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password: pw})});
+    if (r.ok) {
+      $("formBody").style.display = "none"; $("ok").style.display = "block";
+      setTimeout(() => location.href = "/", 650); return;
+    }
+    const d = (await r.json().catch(() => ({}))).detail;
+    fail(r.status === 429 ? "Muitas tentativas. Espere alguns minutos e tente de novo." : d === "Senha incorreta" ? "Senha incorreta. Tente de novo." : (d || "Não foi possível entrar."));
+  } catch { fail("Sem conexão. Verifique a internet e tente de novo."); }
+  btn.disabled = false; btn.classList.remove("loading");
 };
 </script>
 </body>
