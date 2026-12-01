@@ -9,8 +9,7 @@ SEG = datetime(2026, 11, 30, 6, 0, tzinfo=TZ)  # segunda, 06:00
 
 
 def mins(items, kind="tarefa", ref=None):
-    return sum(to_min(i.end) - to_min(i.start) for i in items
-               if i.kind == kind and (ref is None or i.ref_id == ref))
+    return sum(to_min(i.end) - to_min(i.start) for i in items if i.kind == kind and (ref is None or i.ref_id == ref))
 
 
 def no_overlap(items):
@@ -19,7 +18,7 @@ def no_overlap(items):
         by.setdefault(i.date, []).append((to_min(i.start), to_min(i.end), i))
     for lst in by.values():
         lst.sort(key=lambda x: x[0])
-        for (s1, e1, a), (s2, e2, b) in zip(lst, lst[1:]):
+        for (_s1, e1, a), (s2, _e2, b) in zip(lst, lst[1:], strict=False):
             if a.kind == "tarefa" or b.kind == "tarefa":
                 assert e1 <= s2, f"sobreposição: {a} x {b}"
 
@@ -29,11 +28,12 @@ def test_subtract():
 
 
 def test_tarefa_inteira_encaixada_sem_sobrepor():
-    routines = [Routine("Estágio", "08:00", "14:00", "0,1,2,3,4", id=1),
-                Routine("Faculdade", "19:00", "22:00", "0,2,4", id=2)]
+    routines = [
+        Routine("Estágio", "08:00", "14:00", "0,1,2,3,4", id=1),
+        Routine("Faculdade", "19:00", "22:00", "0,2,4", id=2),
+    ]
     events = [Event("Prova", "2026-12-02", "15:00", "17:00", id=1)]
-    tasks = [Task("Estudar Redes", 600, "2026-12-05", priority=3, id=1),
-             Task("POO", 240, "2026-12-10", id=2)]
+    tasks = [Task("Estudar Redes", 600, "2026-12-05", priority=3, id=1), Task("POO", 240, "2026-12-10", id=2)]
     items, warn = generate_plan(SEG, date(2026, 12, 31), events, routines, tasks, Settings())
     assert mins(items, ref=1) == 600
     assert mins(items, ref=2) == 240
@@ -70,7 +70,7 @@ def test_distribui_ate_o_prazo():
 def test_modo_adiantar():
     tasks = [Task("Longa", 600, "2026-12-20", id=1)]
     items, _ = generate_plan(SEG, date(2026, 12, 31), [], [], tasks, Settings(spread=False))
-    assert len({i.date for i in items if i.kind == "tarefa"}) == 5   # 120 min/dia
+    assert len({i.date for i in items if i.kind == "tarefa"}) == 5  # 120 min/dia
 
 
 def test_avisa_quando_nao_cabe():
@@ -82,8 +82,7 @@ def test_avisa_quando_nao_cabe():
 
 def test_preferencia_noite():
     st = Settings(day_end="23:00")
-    tasks = [Task("Noturna", 60, "2026-12-02", preferred="noite", id=1),
-             Task("Qualquer", 60, "2026-12-02", id=2)]
+    tasks = [Task("Noturna", 60, "2026-12-02", preferred="noite", id=1), Task("Qualquer", 60, "2026-12-02", id=2)]
     items, _ = generate_plan(SEG, date(2026, 12, 2), [], [], tasks, st)
     noturna = next(i for i in items if i.ref_id == 1)
     assert to_min(noturna.start) >= 18 * 60

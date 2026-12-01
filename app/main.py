@@ -1,8 +1,13 @@
 import asyncio
 import calendar
+import hashlib
+import hmac
 import logging
 import os
 import re
+import secrets
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date, datetime, timedelta
@@ -13,9 +18,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import HTMLResponse, Response  # noqa: E402
+from fastapi import FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response  # noqa: E402
 from pydantic import BaseModel, Field, field_validator  # noqa: E402
+from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 from . import db, gcal  # noqa: E402
 from .alerts import due_alerts  # noqa: E402
@@ -30,8 +36,24 @@ log = logging.getLogger("rotina")
 
 TZ = ZoneInfo(os.getenv("TZ_NAME", "America/Araguaina"))  # Palmas-TO (UTC-3)
 CHECK_EVERY = int(os.getenv("CHECK_EVERY_SECONDS", "30"))
+CACHE_REFRESH_MIN = int(os.getenv("CACHE_REFRESH_MINUTES", "60"))
 HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 notifier = get_notifier()
+STATIC = Path(__file__).parent / "static"
+
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if not SECRET_KEY:
+    SECRET_KEY = secrets.token_urlsafe(32)
+    log.warning("SECRET_KEY não definido — usando chave temporária (sessões caem a cada reinício)")
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "1" if os.getenv("RENDER") else "0") == "1"
+
+
+def app_password() -> str:
+    return os.getenv("APP_PASSWORD", "")
+
+
+def ics_token() -> str:
+    return hmac.new(SECRET_KEY.encode(), b"calendar.ics", hashlib.sha256).hexdigest()[:32]
 
 
 def now() -> datetime:
@@ -39,12 +61,42 @@ def now() -> datetime:
 
 
 # ---------------- agendador de avisos ----------------
+class AlertCache:
+    """Mantém em memória o plano de ontem/hoje/amanhã. O agendador consulta o cache a cada
+    ciclo e só vai ao banco quando algo muda, o dia vira ou a cada CACHE_REFRESH_MINUTES —
+    assim o Postgres serverless (Neon) pode hibernar e o plano gratuito rende o mês todo."""
+
+    def __init__(self):
+        self.dirty = True
+        self.day = None
+        self.loaded_at = 0.0
+        self.items = []
+        self.settings = Settings()
+        self.sent: set[str] = set()
+
+    def invalidate(self):
+        self.dirty = True
+
+    def ensure_fresh(self, n: datetime):
+        stale = time.monotonic() - self.loaded_at > CACHE_REFRESH_MIN * 60
+        if self.dirty or stale or self.day != n.date():
+            d = n.date()
+            self.items = db.plan_between((d - timedelta(days=1)).isoformat(), (d + timedelta(days=1)).isoformat())
+            self.settings = db.get_settings()
+            self.sent = db.sent_keys()
+            self.day, self.loaded_at, self.dirty = d, time.monotonic(), False
+
+
+cache = AlertCache()
+
+
 async def tick():
     n = now()
-    items = db.plan_between((n.date() - timedelta(days=1)).isoformat(), (n.date() + timedelta(days=1)).isoformat())
-    for a in due_alerts(items, db.get_settings(), n, db.sent_keys()):
+    await asyncio.to_thread(cache.ensure_fresh, n)
+    for a in due_alerts(cache.items, cache.settings, n, cache.sent):
         if await asyncio.to_thread(notifier.send, a.message):
-            db.mark_sent(a.key)
+            await asyncio.to_thread(db.mark_sent, a.key)
+            cache.sent.add(a.key)
             log.info("Aviso enviado: %s", a.key)
 
 
@@ -61,12 +113,122 @@ async def loop():
 async def lifespan(app: FastAPI):
     db.init()
     task = asyncio.create_task(loop())
-    log.info("Rotina+ no ar — fuso %s, WhatsApp via %s", TZ, type(notifier).__name__)
+    log.info(
+        "Rotina+ no ar — banco %s, fuso %s, WhatsApp via %s, login %s",
+        db.backend(),
+        TZ,
+        type(notifier).__name__,
+        "ativo" if app_password() else "DESATIVADO",
+    )
     yield
     task.cancel()
 
 
-app = FastAPI(title="Rotina+", lifespan=lifespan)
+app = FastAPI(title="Rotina+", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+PUBLIC_PATHS = {"/login", "/api/login", "/healthz", "/robots.txt", "/icon.svg", "/manifest.webmanifest"}
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "X-Robots-Tag": "noindex, nofollow",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    ),
+}
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    allowed = (
+        not app_password()
+        or path in PUBLIC_PATHS
+        or request.session.get("auth") is True
+        or (path == "/calendar.ics" and hmac.compare_digest(request.query_params.get("token", ""), ics_token()))
+    )
+    if not allowed:
+        if path.startswith("/api/"):
+            resp = JSONResponse({"detail": "não autenticado"}, status_code=401)
+        else:
+            resp = RedirectResponse("/login", status_code=303)
+    else:
+        resp = await call_next(request)
+        if request.method != "GET" and path.startswith("/api/"):
+            cache.invalidate()
+    for k, v in SECURITY_HEADERS.items():
+        resp.headers.setdefault(k, v)
+    if COOKIE_SECURE:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resp
+
+
+# SessionMiddleware precisa envolver o guard (middlewares adicionados depois ficam por fora)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SECRET_KEY,
+    session_cookie="rotina_session",
+    max_age=60 * 60 * 24 * 30,
+    same_site="lax",
+    https_only=COOKIE_SECURE,
+)
+
+
+# ---------------- login ----------------
+_attempts: dict[str, deque] = defaultdict(deque)
+MAX_ATTEMPTS, WINDOW_S = 8, 600
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "?")
+
+
+class LoginIn(BaseModel):
+    password: str
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return (STATIC / "login.html").read_text(encoding="utf-8")
+
+
+@app.post("/api/login")
+def login(body: LoginIn, request: Request):
+    ip, t = _client_ip(request), time.monotonic()
+    q = _attempts[ip]
+    while q and t - q[0] > WINDOW_S:
+        q.popleft()
+    if len(q) >= MAX_ATTEMPTS:
+        raise HTTPException(429, "Muitas tentativas. Espere alguns minutos.")
+    if not app_password() or hmac.compare_digest(body.password.encode(), app_password().encode()):
+        request.session.clear()
+        request.session["auth"] = True
+        q.clear()
+        return {"ok": True}
+    q.append(t)
+    raise HTTPException(401, "Senha incorreta")
+
+
+@app.post("/api/logout")
+def logout(request: Request):
+    request.session.clear()
+    return {"ok": True}
+
+
+@app.get("/healthz")
+def healthz():
+    """Usado pelo Render e pelo UptimeRobot. Não toca no banco (deixa o Neon hibernar)."""
+    return {"status": "ok"}
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots():
+    return "User-agent: *\nDisallow: /\n"
 
 
 # ---------------- schemas ----------------
@@ -167,7 +329,6 @@ SCHEMAS = {"events": (EventIn, Event), "routines": (RoutineIn, Routine), "tasks"
 
 
 # ---------------- páginas ----------------
-STATIC = Path(__file__).parent / "static"
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -182,13 +343,20 @@ def icon():
 
 @app.get("/manifest.webmanifest")
 def manifest():
-    return {"name": "Rotina+ · organize seu dia", "short_name": "Rotina+", "start_url": "/",
-            "display": "standalone", "background_color": "#fbf7ff", "theme_color": "#b07cf7",
-            "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
+    return {
+        "name": "Rotina+ · organize seu dia",
+        "short_name": "Rotina+",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#fbf7ff",
+        "theme_color": "#b07cf7",
+        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+    }
 
 
 # ---------------- CRUD ----------------
 for _table, (_In, _Model) in SCHEMAS.items():
+
     def _make(table=_table, In=_In, Model=_Model):
         @app.get(f"/api/{table}", name=f"list_{table}")
         def _list():
@@ -205,6 +373,7 @@ for _table, (_In, _Model) in SCHEMAS.items():
         @app.delete(f"/api/{table}/{{oid}}", status_code=204, name=f"delete_{table}")
         def _delete(oid: int):
             db.delete(table, oid)
+
     _make()
 
 
@@ -233,8 +402,12 @@ def import_text(body: ImportIn):
         db.insert("routines", r)
     for t in res["tasks"]:
         db.insert("tasks", t)
-    out = {"events": len(res["events"]), "routines": len(res["routines"]),
-           "tasks": len(res["tasks"]), "errors": res["errors"]}
+    out = {
+        "events": len(res["events"]),
+        "routines": len(res["routines"]),
+        "tasks": len(res["tasks"]),
+        "errors": res["errors"],
+    }
     if body.generate:
         out["plan"] = generate(GenerateIn())
     return out
@@ -249,8 +422,9 @@ def _end_of_month(d: date) -> date:
 def generate(body: GenerateIn | None = None):
     n = now()
     end = date.fromisoformat(body.end) if body and body.end else _end_of_month(n.date())
-    items, warnings = generate_plan(n, end, db.list_("events"), db.list_("routines"),
-                                    db.list_("tasks"), db.get_settings(), db.done_minutes())
+    items, warnings = generate_plan(
+        n, end, db.list_("events"), db.list_("routines"), db.list_("tasks"), db.get_settings(), db.done_minutes()
+    )
     db.replace_future_plan(n.date().isoformat(), n.strftime("%H:%M"), items)
     last = items[-1].date if items else end.isoformat()
     return {"created": len(items), "until": last, "warnings": warnings}
@@ -277,11 +451,13 @@ def get_now():
 @app.get("/calendar.ics")
 def ics():
     n = now()
-    items = db.plan_between((n.date() - timedelta(days=7)).isoformat(),
-                            (n.date() + timedelta(days=120)).isoformat())
+    items = db.plan_between((n.date() - timedelta(days=7)).isoformat(), (n.date() + timedelta(days=120)).isoformat())
     body = build_ics(items, TZ, db.get_settings().minutes_before_end())
-    return Response(body, media_type="text/calendar; charset=utf-8",
-                    headers={"Content-Disposition": 'attachment; filename="minha-rotina.ics"'})
+    return Response(
+        body,
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="minha-rotina.ics"'},
+    )
 
 
 @app.post("/api/gcal/push")
@@ -289,7 +465,7 @@ def gcal_push():
     try:
         svc = gcal.get_service()
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, str(e)) from e
     n = now()
     items = [i for i in db.plan_between(n.date().isoformat(), (n.date() + timedelta(days=120)).isoformat())]
     google_ids = {e.id for e in db.list_("events") if e.category == "google"}
@@ -303,11 +479,14 @@ def gcal_pull():
     try:
         svc = gcal.get_service()
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, str(e)) from e
     n = now()
     existing = {e.notes for e in db.list_("events") if e.category == "google"}
-    new = [e for e in gcal.pull_events(svc, TZ, n.date(), _end_of_month(n.date()) + timedelta(days=31))
-           if e.notes not in existing]
+    new = [
+        e
+        for e in gcal.pull_events(svc, TZ, n.date(), _end_of_month(n.date()) + timedelta(days=31))
+        if e.notes not in existing
+    ]
     for e in new:
         db.insert("events", e)
     return {"imported": len(new)}
@@ -322,4 +501,26 @@ def test_message():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "provider": type(notifier).__name__, "tz": str(TZ), "settings": asdict(db.get_settings())}
+    return {
+        "ok": True,
+        "provider": type(notifier).__name__,
+        "tz": str(TZ),
+        "db": db.backend(),
+        "auth": bool(app_password()),
+        "settings": asdict(db.get_settings()),
+    }
+
+
+@app.get("/api/ics-url")
+def ics_url(request: Request):
+    base = str(request.base_url).rstrip("/")
+    if COOKIE_SECURE and base.startswith("http://"):
+        base = "https://" + base[len("http://") :]
+    return {"url": f"{base}/calendar.ics" + (f"?token={ics_token()}" if app_password() else "")}
+
+
+@app.get("/api/export")
+def export():
+    return JSONResponse(
+        db.export_all(), headers={"Content-Disposition": 'attachment; filename="rotina-plus-backup.json"'}
+    )

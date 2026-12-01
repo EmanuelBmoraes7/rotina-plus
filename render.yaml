@@ -1,0 +1,28 @@
+# Render Blueprint — infraestrutura como código.
+# Render → New → Blueprint → escolha este repositório.
+services:
+  - type: web
+    name: rotina-plus
+    runtime: docker
+    plan: free
+    region: virginia            # mesma região do banco no Neon (AWS us-east-1)
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass   # só publica se o CI do GitHub passar
+    envVars:
+      - key: DATABASE_URL       # connection string do Neon (pooled)
+        sync: false
+      - key: APP_PASSWORD       # senha de acesso ao app
+        sync: false
+      - key: SECRET_KEY         # assina o cookie de login
+        generateValue: true
+      - key: TZ_NAME
+        value: America/Araguaina
+      - key: WHATSAPP_PROVIDER
+        value: callmebot
+      - key: CALLMEBOT_PHONE
+        sync: false
+      - key: CALLMEBOT_APIKEY
+        sync: false
+      - key: GOOGLE_TOKEN_JSON  # opcional (Google Agenda)
+        sync: false

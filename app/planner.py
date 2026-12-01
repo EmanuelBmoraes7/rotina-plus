@@ -5,6 +5,7 @@
 3. Encaixa as tarefas nas janelas livres por prazo mais próximo (EDF), prioridade e
    período preferido, respeitando limite por bloco, por tarefa/dia e de foco/dia.
 """
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -54,8 +55,9 @@ def subtract(free: list[tuple[int, int]], busy: list[tuple[int, int]]) -> list[t
     return sorted(s for s in out if s[1] > s[0])
 
 
-def fixed_for_day(d: date, events: list[Event], routines: list[Routine],
-                  settings: Settings) -> list[tuple[int, int, str, str, int | None]]:
+def fixed_for_day(
+    d: date, events: list[Event], routines: list[Routine], settings: Settings
+) -> list[tuple[int, int, str, str, int | None]]:
     ds = d.isoformat()
     out = []
     for e in events:
@@ -70,7 +72,7 @@ def fixed_for_day(d: date, events: list[Event], routines: list[Routine],
         days = r.day_list()
         if d.weekday() in days:
             out.append((s, en if en > s else 1440, r.title, "rotina", r.id))
-        if en <= s and prev in days:           # rotina que passou da meia-noite
+        if en <= s and prev in days:  # rotina que passou da meia-noite
             out.append((0, en, r.title, "rotina", r.id))
     if settings.lunch_start and settings.lunch_end:
         ls, le = to_min(settings.lunch_start), to_min(settings.lunch_end)
@@ -98,14 +100,20 @@ def _quota(t: Task, rem: int, d: date, spread: bool) -> int:
         return t.max_per_day
     eff = days_left - 1 if days_left > 2 else days_left
     q = -(-rem // eff)
-    q = -(-q // 15) * 15                       # arredonda p/ múltiplo de 15 min
+    q = -(-q // 15) * 15  # arredonda p/ múltiplo de 15 min
     q = max(q, min(t.min_block, rem))
     return min(q, t.max_per_day)
 
 
-def generate_plan(start: datetime, end_date: date, events: list[Event], routines: list[Routine],
-                  tasks: list[Task], settings: Settings,
-                  done_minutes: dict[int, int] | None = None) -> tuple[list[PlanItem], list[str]]:
+def generate_plan(
+    start: datetime,
+    end_date: date,
+    events: list[Event],
+    routines: list[Routine],
+    tasks: list[Task],
+    settings: Settings,
+    done_minutes: dict[int, int] | None = None,
+) -> tuple[list[PlanItem], list[str]]:
     done_minutes = done_minutes or {}
     rem = {t.id: max(0, t.total_minutes - done_minutes.get(t.id, 0)) for t in tasks}
     buf = settings.buffer_min
@@ -118,8 +126,9 @@ def generate_plan(start: datetime, end_date: date, events: list[Event], routines
         if rem[t.id] > 0 and t.deadline < start.date().isoformat():
             warnings.append(f"Prazo já passou: '{t.title}' ({fmt_dur(rem[t.id])} pendentes)")
 
-    pending = [date.fromisoformat(t.deadline) for t in tasks
-               if rem[t.id] > 0 and t.deadline >= start.date().isoformat()]
+    pending = [
+        date.fromisoformat(t.deadline) for t in tasks if rem[t.id] > 0 and t.deadline >= start.date().isoformat()
+    ]
     if pending:  # vai até o prazo da última tarefa (máx. 120 dias)
         end_date = min(max([end_date] + pending), start.date() + timedelta(days=120))
 
@@ -146,15 +155,18 @@ def generate_plan(start: datetime, end_date: date, events: list[Event], routines
         for a, b in free:
             cur = ceil5(a)
             while cur < b and focus < cap:
-                cands = [t for t in tasks
-                         if rem[t.id] > 0 and t.deadline >= ds
-                         and (not t.start_date or t.start_date <= ds)
-                         and used[t.id] < quota[t.id]
-                         # período preferido é respeitado; só no dia do prazo vale qualquer horário
-                         and (_pref_ok(t, cur) or t.deadline == ds)]
+                cands = [
+                    t
+                    for t in tasks
+                    if rem[t.id] > 0
+                    and t.deadline >= ds
+                    and (not t.start_date or t.start_date <= ds)
+                    and used[t.id] < quota[t.id]
+                    # período preferido é respeitado; só no dia do prazo vale qualquer horário
+                    and (_pref_ok(t, cur) or t.deadline == ds)
+                ]
                 # período preferido > prioridade > prazo mais próximo > alternar tarefas
-                cands.sort(key=lambda t: (not _pref_ok(t, cur), -t.priority,
-                                          t.deadline, t.id == last, t.id or 0))
+                cands.sort(key=lambda t: (not _pref_ok(t, cur), -t.priority, t.deadline, t.id == last, t.id or 0))
                 chosen = None
                 for t in cands:
                     block = min(t.max_block, rem[t.id], quota[t.id] - used[t.id], cap - focus, b - cur)
@@ -180,7 +192,9 @@ def generate_plan(start: datetime, end_date: date, events: list[Event], routines
     for t in tasks:
         if rem[t.id] > 0 and t.deadline >= start.date().isoformat():
             dl = "/".join(reversed(t.deadline.split("-")[1:]))
-            warnings.append(f"Não coube: '{t.title}' — faltam {fmt_dur(rem[t.id])} até {dl}. "
-                            "Aumente o foco diário, o limite por dia da tarefa, o fim do dia ou o prazo.")
+            warnings.append(
+                f"Não coube: '{t.title}' — faltam {fmt_dur(rem[t.id])} até {dl}. "
+                "Aumente o foco diário, o limite por dia da tarefa, o fim do dia ou o prazo."
+            )
     items.sort(key=lambda i: (i.date, i.start))
     return items, warnings

@@ -12,6 +12,7 @@ Tarefas (horas até um prazo; o app encaixa nos horários livres):
                          tarefa: Ler artigo | 90min | até 05/12 | a partir de 02/12
 Linhas começando com # são ignoradas.
 """
+
 from __future__ import annotations
 
 import re
@@ -91,7 +92,9 @@ def _task(body: str, today: date) -> Task:
     for p in parts[1:]:
         n = _norm(p)
         dur = _duration(p)
-        dm = re.fullmatch(r"(?:(a partir de|desde|inicio)\s*)?(?:ate|prazo|entrega)?\s*(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?", n)
+        dm = re.fullmatch(
+            r"(?:(a partir de|desde|inicio)\s*)?(?:ate|prazo|entrega)?\s*(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?", n
+        )
         if dur:
             t["total_minutes"] = dur
         elif dm:
@@ -122,14 +125,16 @@ def parse_text(text: str, today: date) -> dict:
             m = EVENT_RE.match(line)
             if m:
                 d, mo, y, h1, m1, h2, m2, title = m.groups()
-                res["events"].append(Event(title=title.strip(), date=_date(d, mo, y, today),
-                                           start=_hm(h1, m1), end=_hm(h2, m2)))
+                res["events"].append(
+                    Event(title=title.strip(), date=_date(d, mo, y, today), start=_hm(h1, m1), end=_hm(h2, m2))
+                )
                 continue
             m = ROUTINE_RE.match(line)
             if m:
                 spec, h1, m1, h2, m2, title = m.groups()
-                res["routines"].append(Routine(title=title.strip(), start=_hm(h1, m1),
-                                               end=_hm(h2, m2), days=_days(spec)))
+                res["routines"].append(
+                    Routine(title=title.strip(), start=_hm(h1, m1), end=_hm(h2, m2), days=_days(spec))
+                )
                 continue
             raise ValueError("formato não reconhecido")
         except ValueError as e:

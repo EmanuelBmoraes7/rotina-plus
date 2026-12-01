@@ -1,4 +1,5 @@
 """Quais avisos de WhatsApp disparar agora (lógica pura)."""
+
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
@@ -34,24 +35,29 @@ def alerts_for_item(it: PlanItem, st: Settings, tz, next_item: PlanItem | None =
     for m in st.minutes_before_end():
         w = e - timedelta(minutes=m)
         if w > s:
-            out.append(Alert(f"{base}|before:{m}", w,
-                             f"⏳ *Faltam {m} min* para terminar: {it.title}\n🏁 Termina às {it.end}"))
+            out.append(
+                Alert(f"{base}|before:{m}", w, f"⏳ *Faltam {m} min* para terminar: {it.title}\n🏁 Termina às {it.end}")
+            )
     if st.notify_end:
         nxt = f"\n➡️ Próxima: *{next_item.title}* às {next_item.start}" if next_item else ""
         out.append(Alert(f"{base}|end", e, f"✅ *Fim de:* {it.title}{nxt}"))
     return out
 
 
-def due_alerts(items: list[PlanItem], st: Settings, now: datetime, sent: set[str],
-               tolerance_min: int = 3) -> list[Alert]:
+def due_alerts(
+    items: list[PlanItem], st: Settings, now: datetime, sent: set[str], tolerance_min: int = 3
+) -> list[Alert]:
     tz = now.tzinfo
-    days = {now.date().isoformat(), (now.date() - timedelta(days=1)).isoformat(),
-            (now.date() + timedelta(days=1)).isoformat()}
+    days = {
+        now.date().isoformat(),
+        (now.date() - timedelta(days=1)).isoformat(),
+        (now.date() + timedelta(days=1)).isoformat(),
+    }
     rel = sorted((i for i in items if i.date in days), key=lambda i: item_window(i, tz)[0])
     due = []
     for idx, it in enumerate(rel):
         _, end = item_window(it, tz)
-        nxt = next((j for j in rel[idx + 1:] if item_window(j, tz)[0] >= end - timedelta(minutes=1)), None)
+        nxt = next((j for j in rel[idx + 1 :] if item_window(j, tz)[0] >= end - timedelta(minutes=1)), None)
         for a in alerts_for_item(it, st, tz, nxt):
             if a.key not in sent and a.when <= now <= a.when + timedelta(minutes=tolerance_min):
                 due.append(a)

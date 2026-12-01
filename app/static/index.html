@@ -346,7 +346,11 @@ opções: alta · média · baixa · manhã · tarde · noite</code></div>
         <a class="btn soft" href="/calendar.ics" style="text-decoration:none"><svg><use href="#i-down"/></svg>Baixar .ics</a>
         <button class="btn soft" id="gpush2"><svg><use href="#i-g"/></svg>Google Agenda</button></div>
       <p class="hint" style="margin-top:16px">📱 No celular: abra no navegador e toque em <b>Adicionar à tela inicial</b> — o Rotina+ vira um app.<br>
-        🗓️ Assinar o calendário: <code class="u" id="icsUrl"></code></p>
+        🗓️ Assinar o calendário: <code class="u" id="icsUrl" style="word-break:break-all"></code></p>
+      <div class="row" style="margin-top:6px">
+        <a class="btn soft" href="/api/export" style="text-decoration:none"><svg><use href="#i-down"/></svg>Baixar backup</a>
+        <button class="btn soft" id="logout">Sair</button>
+      </div>
     </div>
   </section>
 </main>
@@ -364,7 +368,7 @@ opções: alta · média · baixa · manhã · tarde · noite</code></div>
 const $=id=>document.getElementById(id), DOW=["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
 const ICON={evento:"📌",rotina:"🔁",tarefa:"🎯",pausa:"☕"};
 const toast=(m,ms=3200)=>{const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("on"),ms)};
-async function api(p,o={}){const r=await fetch(p,{headers:{"Content-Type":"application/json"},...o});if(!r.ok){let d;try{d=(await r.json()).detail}catch{};throw new Error(typeof d==="string"?d:JSON.stringify(d||r.statusText))}return r.status===204?null:r.json()}
+async function api(p,o={}){const r=await fetch(p,{headers:{"Content-Type":"application/json"},...o});if(r.status===401){location.href="/login";throw new Error("Faça login")}if(!r.ok){let d;try{d=(await r.json()).detail}catch{};throw new Error(typeof d==="string"?d:JSON.stringify(d||r.statusText))}return r.status===204?null:r.json()}
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const parseISO=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
 const toMin=hm=>{const[h,m]=hm.split(":").map(Number);return h*60+m};
@@ -491,7 +495,7 @@ $("gpull").onclick=async()=>{try{const r=await api("/api/gcal/pull",{method:"POS
 // ---------- ajustes ----------
 async function renderCfg(){settings=await api("/api/settings");const f=$("cfgForm");
   Object.entries(settings).forEach(([k,v])=>{const el=f.querySelector(`[name=${k}]`);if(!el)return;el.type==="checkbox"?el.checked=v:el.value=v});
-  $("icsUrl").textContent=location.origin+"/calendar.ics";}
+  try{$("icsUrl").textContent=(await api("/api/ics-url")).url}catch{$("icsUrl").textContent=location.origin+"/calendar.ics"}}
 $("cfgSave").onclick=async()=>{const f=$("cfgForm"),b={};f.querySelectorAll("[name]").forEach(el=>b[el.name]=el.type==="checkbox"?el.checked:el.type==="number"?Number(el.value):el.value);
   try{settings=await api("/api/settings",{method:"PUT",body:JSON.stringify(b)});await gen(true);renderHero();toast("Ajustes salvos e rotina reorganizada 💜")}catch(e){toast("Ops: "+e.message)}};
 
@@ -500,6 +504,7 @@ async function gen(silent){const r=await api("/api/plan/generate",{method:"POST"
   if(!silent)toast(`✨ Mês organizado: ${r.created} blocos até ${br(r.until)}`);
   await loadToday();if(!$("tab-mes").classList.contains("hide"))renderMonth();if(!$("tab-dia").classList.contains("hide"))renderDay();}
 $("gen").onclick=$("fab").onclick=()=>gen();
+$("logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});location.href="/login"};
 const testWa=async()=>{try{await api("/api/test",{method:"POST"});toast("Mensagem enviada no WhatsApp 📲")}catch(e){toast(e.message,5000)}};
 $("test").onclick=$("test2").onclick=testWa;
 const push=async()=>{try{toast("Enviando para o Google Agenda…");const r=await api("/api/gcal/push",{method:"POST"});toast(`🗓️ ${r.created} eventos no Google Agenda`,5000)}catch(e){toast(e.message,7000)}};

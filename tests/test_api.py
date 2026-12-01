@@ -6,13 +6,14 @@ os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "t.db")
 os.environ["WHATSAPP_PROVIDER"] = "console"
 os.environ["CHECK_EVERY_SECONDS"] = "3600"
 
+from datetime import date  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import gcal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import PlanItem  # noqa: E402
-from zoneinfo import ZoneInfo  # noqa: E402
-from datetime import date  # noqa: E402
 
 TXT = """seg-sex 08:00-14:00 Estágio
 10/12 19:00-21:00 Prova
@@ -27,22 +28,33 @@ def test_fluxo_completo():
 
         plan = c.get("/api/plan", params={"start": "2026-01-01", "end": "2027-12-31"}).json()
         tarefas = [p for p in plan if p["kind"] == "tarefa"]
-        assert sum(int(p["end"][:2]) * 60 + int(p["end"][3:]) - int(p["start"][:2]) * 60 - int(p["start"][3:])
-                   for p in tarefas) == 300
+        assert (
+            sum(
+                int(p["end"][:2]) * 60 + int(p["end"][3:]) - int(p["start"][:2]) * 60 - int(p["start"][3:])
+                for p in tarefas
+            )
+            == 300
+        )
 
         # marca um bloco como feito e regera: total continua 5h
         c.patch(f"/api/plan/{tarefas[0]['id']}", json={"done": True})
         c.post("/api/plan/generate", json={})
         plan2 = c.get("/api/plan", params={"start": "2026-01-01", "end": "2027-12-31"}).json()
         t2 = [p for p in plan2 if p["kind"] == "tarefa"]
-        assert sum(int(p["end"][:2]) * 60 + int(p["end"][3:]) - int(p["start"][:2]) * 60 - int(p["start"][3:])
-                   for p in t2) == 300
+        assert (
+            sum(int(p["end"][:2]) * 60 + int(p["end"][3:]) - int(p["start"][:2]) * 60 - int(p["start"][3:]) for p in t2)
+            == 300
+        )
 
         ics = c.get("/calendar.ics")
         assert ics.status_code == 200 and "BEGIN:VEVENT" in ics.text
         assert c.post("/api/test").json() == {"ok": True}
-        assert c.post("/api/events", json={"title": "x", "date": "2026-12-01", "start": "25:00",
-                                           "end": "10:00"}).status_code == 422
+        assert (
+            c.post(
+                "/api/events", json={"title": "x", "date": "2026-12-01", "start": "25:00", "end": "10:00"}
+            ).status_code
+            == 422
+        )
         s = c.get("/api/settings").json()
         s["max_focus_per_day"] = 60
         assert c.put("/api/settings", json=s).json()["max_focus_per_day"] == 60
@@ -79,13 +91,21 @@ class FakeCal:
 
 def test_gcal_push_substitui_e_pull_ignora_proprios():
     tz = ZoneInfo("America/Araguaina")
-    fake = FakeCal([
-        {"id": "a", "extendedProperties": {"private": {gcal.TAG: "1"}}},
-        {"id": "b", "summary": "Consulta", "start": {"dateTime": "2026-12-03T10:00:00-03:00"},
-         "end": {"dateTime": "2026-12-03T11:00:00-03:00"}},
-    ])
-    items = [PlanItem("2026-12-01", "14:00", "15:00", "Estudar", "tarefa", 1),
-             PlanItem("2026-12-01", "12:00", "13:00", "Almoço", "pausa")]
+    fake = FakeCal(
+        [
+            {"id": "a", "extendedProperties": {"private": {gcal.TAG: "1"}}},
+            {
+                "id": "b",
+                "summary": "Consulta",
+                "start": {"dateTime": "2026-12-03T10:00:00-03:00"},
+                "end": {"dateTime": "2026-12-03T11:00:00-03:00"},
+            },
+        ]
+    )
+    items = [
+        PlanItem("2026-12-01", "14:00", "15:00", "Estudar", "tarefa", 1),
+        PlanItem("2026-12-01", "12:00", "13:00", "Almoço", "pausa"),
+    ]
     r = gcal.push_plan(fake, items, tz, date(2026, 12, 1), date(2026, 12, 31))
     assert r == {"removed": 1, "created": 1}
     assert fake.inserted[0]["start"]["dateTime"].startswith("2026-12-01T14:00")

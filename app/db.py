@@ -1,155 +1,280 @@
+"""Persistência com SQLAlchemy Core.
+
+- Local / testes: SQLite (padrão, arquivo em data/rotina.db)
+- Produção: Postgres (Neon) via DATABASE_URL
+"""
+
+from __future__ import annotations
+
 import json
 import os
-import sqlite3
-from contextlib import contextmanager
 from dataclasses import asdict, fields
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    and_,
+    create_engine,
+    or_,
+    select,
+)
+from sqlalchemy import delete as sa_delete
+from sqlalchemy import insert as sa_insert
+from sqlalchemy import update as sa_update
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 
 from .models import Event, PlanItem, Routine, Settings, Task
 
+metadata = MetaData()
+
+events = Table(
+    "events",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("title", String(200), nullable=False),
+    Column("date", String(10), nullable=False, index=True),
+    Column("start", String(5), nullable=False),
+    Column("end", String(5), nullable=False),
+    Column("category", String(30), nullable=False, default="evento"),
+    Column("notes", Text, nullable=False, default=""),
+)
+routines = Table(
+    "routines",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("title", String(200), nullable=False),
+    Column("start", String(5), nullable=False),
+    Column("end", String(5), nullable=False),
+    Column("days", String(20), nullable=False),
+    Column("active", Boolean, nullable=False, default=True),
+)
+tasks = Table(
+    "tasks",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("title", String(200), nullable=False),
+    Column("total_minutes", Integer, nullable=False),
+    Column("deadline", String(10), nullable=False),
+    Column("priority", Integer, nullable=False, default=2),
+    Column("min_block", Integer, nullable=False, default=30),
+    Column("max_block", Integer, nullable=False, default=90),
+    Column("max_per_day", Integer, nullable=False, default=120),
+    Column("preferred", String(20), nullable=False, default="qualquer"),
+    Column("start_date", String(10)),
+)
+plan_items = Table(
+    "plan_items",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("date", String(10), nullable=False, index=True),
+    Column("start", String(5), nullable=False),
+    Column("end", String(5), nullable=False),
+    Column("title", String(200), nullable=False),
+    Column("kind", String(10), nullable=False),
+    Column("ref_id", Integer),
+    Column("done", Boolean, nullable=False, default=False),
+)
+kv = Table(
+    "kv",
+    metadata,
+    Column("key", String(50), primary_key=True),
+    Column("value", Text),
+)
+sent_alerts = Table(
+    "sent_alerts",
+    metadata,
+    Column("key", String(400), primary_key=True),
+    Column("sent_at", DateTime(timezone=True), nullable=False),
+)
+
+TABLES = {"events": events, "routines": routines, "tasks": tasks}
 MODELS = {"events": Event, "routines": Routine, "tasks": Task}
+ORDER = {"events": (events.c.date, events.c.start), "routines": (routines.c.start,), "tasks": (tasks.c.deadline,)}
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
-  date TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, category TEXT DEFAULT 'evento', notes TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS routines (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
-  start TEXT NOT NULL, end TEXT NOT NULL, days TEXT NOT NULL, active INTEGER DEFAULT 1);
-CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
-  total_minutes INTEGER NOT NULL, deadline TEXT NOT NULL, priority INTEGER DEFAULT 2,
-  min_block INTEGER DEFAULT 30, max_block INTEGER DEFAULT 90, max_per_day INTEGER DEFAULT 120,
-  preferred TEXT DEFAULT 'qualquer', start_date TEXT);
-CREATE TABLE IF NOT EXISTS plan_items (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL,
-  start TEXT NOT NULL, end TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL,
-  ref_id INTEGER, done INTEGER DEFAULT 0);
-CREATE INDEX IF NOT EXISTS ix_plan_date ON plan_items(date);
-CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS sent_alerts (key TEXT PRIMARY KEY, sent_at TEXT DEFAULT CURRENT_TIMESTAMP);
-"""
+_engine: Engine | None = None
+_engine_url: str | None = None
 
 
-def _path():
-    return os.getenv("DB_PATH", "data/rotina.db")
+def database_url() -> str:
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url:
+        return f"sqlite:///{os.getenv('DB_PATH', 'data/rotina.db')}"
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return url
 
 
-@contextmanager
-def conn():
-    p = _path()
-    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
-    c = sqlite3.connect(p)
-    c.row_factory = sqlite3.Row
-    try:
-        yield c
-        c.commit()
-    finally:
-        c.close()
+def engine() -> Engine:
+    global _engine, _engine_url
+    url = database_url()
+    if _engine is None or url != _engine_url:
+        if url.startswith("sqlite"):
+            path = url.removeprefix("sqlite:///")
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            _engine = create_engine(url, connect_args={"check_same_thread": False})
+        else:
+            _engine = create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=2, pool_recycle=300)
+        _engine_url = url
+    return _engine
+
+
+def backend() -> str:
+    return engine().dialect.name
 
 
 def init():
-    with conn() as c:
-        c.executescript(SCHEMA)
-
-
-def _cols(model):
-    return [f.name for f in fields(model) if f.name != "id"]
+    metadata.create_all(engine())
 
 
 def _obj(model, row):
-    d = dict(row)
+    d = dict(row._mapping)
     for f in fields(model):
-        if f.type in ("bool", bool) and f.name in d:
+        if f.type in ("bool", bool) and f.name in d and d[f.name] is not None:
             d[f.name] = bool(d[f.name])
     return model(**d)
 
 
-# ---------- CRUD genérico (events, routines, tasks) ----------
-def list_(table):
-    order = {"events": "date, start", "routines": "start", "tasks": "deadline"}[table]
-    with conn() as c:
-        return [_obj(MODELS[table], r) for r in c.execute(f"SELECT * FROM {table} ORDER BY {order}")]
-
-
-def insert(table, obj):
-    cols = _cols(MODELS[table])
+def _values(model, obj) -> dict:
     d = asdict(obj)
-    with conn() as c:
-        cur = c.execute(f"INSERT INTO {table} ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
-                        [d[k] for k in cols])
-        obj.id = cur.lastrowid
+    d.pop("id", None)
+    return {k: v for k, v in d.items() if k in {f.name for f in fields(model)}}
+
+
+# ---------- CRUD genérico (events, routines, tasks) ----------
+def list_(table: str):
+    t = TABLES[table]
+    with engine().connect() as c:
+        return [_obj(MODELS[table], r) for r in c.execute(select(t).order_by(*ORDER[table]))]
+
+
+def insert(table: str, obj):
+    with engine().begin() as c:
+        res = c.execute(sa_insert(TABLES[table]).values(**_values(MODELS[table], obj)))
+        obj.id = res.inserted_primary_key[0]
     return obj
 
 
-def update(table, oid, obj):
-    cols = _cols(MODELS[table])
-    d = asdict(obj)
-    with conn() as c:
-        c.execute(f"UPDATE {table} SET {','.join(f'{k}=?' for k in cols)} WHERE id=?",
-                  [d[k] for k in cols] + [oid])
+def update(table: str, oid: int, obj):
+    t = TABLES[table]
+    with engine().begin() as c:
+        c.execute(sa_update(t).where(t.c.id == oid).values(**_values(MODELS[table], obj)))
     obj.id = oid
     return obj
 
 
-def delete(table, oid):
-    with conn() as c:
-        c.execute(f"DELETE FROM {table} WHERE id=?", (oid,))
+def delete(table: str, oid: int):
+    t = TABLES[table]
+    with engine().begin() as c:
+        c.execute(sa_delete(t).where(t.c.id == oid))
 
 
 # ---------- Configurações ----------
 def get_settings() -> Settings:
-    with conn() as c:
-        r = c.execute("SELECT value FROM kv WHERE key='settings'").fetchone()
+    with engine().connect() as c:
+        raw = c.execute(select(kv.c.value).where(kv.c.key == "settings")).scalar()
     base = asdict(Settings())
-    if r:
-        base.update({k: v for k, v in json.loads(r["value"]).items() if k in base})
+    if raw:
+        base.update({k: v for k, v in json.loads(raw).items() if k in base})
     return Settings(**base)
 
 
 def save_settings(s: Settings):
-    with conn() as c:
-        c.execute("INSERT OR REPLACE INTO kv (key, value) VALUES ('settings', ?)", (json.dumps(asdict(s)),))
+    with engine().begin() as c:
+        c.execute(sa_delete(kv).where(kv.c.key == "settings"))
+        c.execute(sa_insert(kv).values(key="settings", value=json.dumps(asdict(s))))
 
 
 # ---------- Plano ----------
 def plan_between(start: str, end: str) -> list[PlanItem]:
-    with conn() as c:
-        rows = c.execute("SELECT * FROM plan_items WHERE date BETWEEN ? AND ? ORDER BY date, start",
-                         (start, end))
-        return [_obj(PlanItem, r) for r in rows]
+    q = select(plan_items).where(plan_items.c.date.between(start, end)).order_by(plan_items.c.date, plan_items.c.start)
+    with engine().connect() as c:
+        return [_obj(PlanItem, r) for r in c.execute(q)]
+
+
+def _span(start: str, end: str) -> int:
+    sh, sm = map(int, start.split(":"))
+    eh, em = map(int, end.split(":"))
+    return (eh * 60 + em) - (sh * 60 + sm)
 
 
 def done_minutes() -> dict[int, int]:
-    q = """SELECT ref_id, SUM((CAST(substr(end,1,2) AS INT)*60 + CAST(substr(end,4,2) AS INT))
-                            -(CAST(substr(start,1,2) AS INT)*60 + CAST(substr(start,4,2) AS INT)))
-           FROM plan_items WHERE kind='tarefa' AND done=1 GROUP BY ref_id"""
-    with conn() as c:
-        return {r[0]: r[1] for r in c.execute(q)}
+    q = select(plan_items.c.ref_id, plan_items.c.start, plan_items.c.end).where(
+        and_(plan_items.c.kind == "tarefa", plan_items.c.done.is_(True))
+    )
+    out: dict[int, int] = {}
+    with engine().connect() as c:
+        for ref, s, e in c.execute(q):
+            out[ref] = out.get(ref, 0) + _span(s, e)
+    return out
 
 
 def replace_future_plan(today: str, now_hm: str, items: list[PlanItem]):
     """Apaga o que ainda não aconteceu (e não foi marcado como feito) e grava o plano novo."""
-    with conn() as c:
-        c.execute("""DELETE FROM plan_items WHERE done=0 AND
-                     (date > ? OR (date = ? AND end > ?))""", (today, today, now_hm))
-        c.executemany("INSERT INTO plan_items (date,start,end,title,kind,ref_id,done) VALUES (?,?,?,?,?,?,0)",
-                      [(i.date, i.start, i.end, i.title, i.kind, i.ref_id) for i in items])
+    p = plan_items.c
+    with engine().begin() as c:
+        c.execute(
+            sa_delete(plan_items).where(
+                and_(p.done.is_(False), or_(p.date > today, and_(p.date == today, p.end > now_hm)))
+            )
+        )
+        if items:
+            c.execute(
+                sa_insert(plan_items),
+                [
+                    {
+                        "date": i.date,
+                        "start": i.start,
+                        "end": i.end,
+                        "title": i.title,
+                        "kind": i.kind,
+                        "ref_id": i.ref_id,
+                        "done": False,
+                    }
+                    for i in items
+                ],
+            )
 
 
 def set_done(pid: int, done: bool):
-    with conn() as c:
-        c.execute("UPDATE plan_items SET done=? WHERE id=?", (int(done), pid))
+    with engine().begin() as c:
+        c.execute(sa_update(plan_items).where(plan_items.c.id == pid).values(done=bool(done)))
 
 
 def clear_all():
-    with conn() as c:
-        for t in ("events", "routines", "tasks", "plan_items"):
-            c.execute(f"DELETE FROM {t}")
+    with engine().begin() as c:
+        for t in (events, routines, tasks, plan_items):
+            c.execute(sa_delete(t))
+
+
+def export_all() -> dict:
+    return {
+        "exported_at": datetime.now(UTC).isoformat(),
+        "settings": asdict(get_settings()),
+        **{name: [asdict(o) for o in list_(name)] for name in TABLES},
+        "plan": [asdict(i) for i in plan_between("0000-00-00", "9999-99-99")],
+    }
 
 
 # ---------- Alertas enviados ----------
 def sent_keys() -> set[str]:
-    with conn() as c:
-        c.execute("DELETE FROM sent_alerts WHERE sent_at < datetime('now','-3 days')")
-        return {r["key"] for r in c.execute("SELECT key FROM sent_alerts")}
+    cutoff = datetime.now(UTC) - timedelta(days=3)
+    with engine().begin() as c:
+        c.execute(sa_delete(sent_alerts).where(sent_alerts.c.sent_at < cutoff))
+        return {r[0] for r in c.execute(select(sent_alerts.c.key))}
 
 
 def mark_sent(key: str):
-    with conn() as c:
-        c.execute("INSERT OR IGNORE INTO sent_alerts (key) VALUES (?)", (key,))
+    try:
+        with engine().begin() as c:
+            c.execute(sa_insert(sent_alerts).values(key=key, sent_at=datetime.now(UTC)))
+    except IntegrityError:
+        pass
