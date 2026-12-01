@@ -49,4 +49,4 @@ def set_done(item_id: int, body: DoneIn):
 def now(cfg: Config = Depends(get_config)):
     """Relógio do servidor: o app usa o fuso daqui (Palmas), não o do aparelho."""
     n = cfg.now()
-    return {"now": n.isoformat(), "date": n.date().isoformat(), "tz": cfg.tz_name}
+    return {"now": n.isoformat(timespec="milliseconds"), "date": n.date().isoformat(), "tz": cfg.tz_name}

@@ -7,7 +7,7 @@ help: ## mostra os comandos
 
 install: ## instala dependências (verificando hashes) e o pre-commit
 	$(PY) -m pip install --require-hashes -r requirements-dev.txt
-	$(PY) -m playwright install chromium
+	$(PY) -m playwright install chromium firefox webkit
 	pre-commit install
 
 lock: ## atualiza os locks a partir de requirements*.in
@@ -20,8 +20,8 @@ dev: ## roda local com recarregamento automático (SQLite)
 test: ## testes com SQLite + cobertura
 	$(PY) -m pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=90
 
-e2e: ## testes no navegador (Playwright)
-	$(PY) -m pytest -m e2e
+e2e: ## testes no Chrome, Firefox e Safari (WebKit)
+	$(PY) -m pytest -m e2e --browser chromium --browser firefox --browser webkit
 
 audit: ## procura vulnerabilidades nas dependências
 	pip-audit -r requirements.txt --require-hashes --strict

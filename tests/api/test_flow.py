@@ -82,3 +82,19 @@ def test_paginas_e_estaticos(client):
     assert client.get("/static/css/app.css").status_code == 200
     assert client.get("/manifest.webmanifest").json()["short_name"] == "Rotina+"
     assert client.get("/api/health").json()["version"]
+
+
+def test_relogio_em_formato_que_todo_navegador_entende(logged_client):
+    import re
+
+    now = logged_client.get("/api/now").json()["now"]
+    # 3 casas de milissegundo + fuso: o Date.parse do Safari antigo recusa 6 casas
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d", now), now
+
+
+def test_manifest_tem_icones_png_que_existem(client):
+    icons = client.get("/manifest.webmanifest").json()["icons"]
+    pngs = [i for i in icons if i["type"] == "image/png"]
+    assert {i["sizes"] for i in pngs} >= {"192x192", "512x512"}
+    for icon in icons:
+        assert client.get(icon["src"]).status_code == 200

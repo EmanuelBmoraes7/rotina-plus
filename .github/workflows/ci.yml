@@ -75,8 +75,12 @@ jobs:
         run: pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=90
 
   e2e:
-    name: E2E no navegador (Playwright + axe)
+    name: E2E (${{ matrix.browser }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit] # webkit = motor do Safari (Mac e iPhone)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -85,9 +89,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install --require-hashes -r requirements-dev.txt
-      - run: python -m playwright install --with-deps chromium
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
       - run: npm install --no-save --prefix /tmp/axe axe-core@4
-      - run: pytest -m e2e
+      - run: pytest -m e2e --browser ${{ matrix.browser }}
         env:
           AXE_PATH: /tmp/axe/node_modules/axe-core/axe.min.js
 

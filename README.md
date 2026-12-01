@@ -41,7 +41,7 @@ app/
 tests/
 ├── unit/          núcleo (inclui testes de propriedade), agendador, WhatsApp, Google
 ├── api/           fluxos HTTP, login, segurança e regressões — SQLite e Postgres
-└── e2e/           navegador real (Playwright) + auditoria de acessibilidade (axe)
+└── e2e/           Chrome, Firefox e Safari/WebKit (Playwright) + acessibilidade (axe)
 docs/              ARCHITECTURE.md · DEPLOY.md
 ```
 
@@ -72,8 +72,9 @@ docker compose up --build
 make check      # ruff + pytest (cobertura ≥ 90%) + E2E + pip-audit
 make test-pg    # pytest no Postgres
 ```
-- **109 testes**, cobertura de 92%, rodando em SQLite e Postgres no CI.
+- **108 testes** (cobertura de 94%) em SQLite e Postgres, mais **7 testes E2E em cada um dos 3 navegadores**.
 - Planejador verificado com **testes de propriedade** (centenas de agendas aleatórias por execução).
+- Testado em **Chrome/Edge, Firefox e Safari** (inclusive iPhone emulado) a cada push.
 - **WCAG 2.1 AA** sem violações no axe-core; **pip-audit** sem vulnerabilidades conhecidas.
 Como contribuir: **[CONTRIBUTING.md](CONTRIBUTING.md)** · Histórico: **[CHANGELOG.md](CHANGELOG.md)**
 

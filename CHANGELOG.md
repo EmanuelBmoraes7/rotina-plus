@@ -2,6 +2,21 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.4.0] — 2026-12-01
+Funciona e é testado em vários navegadores: Chrome/Edge, Firefox e Safari (Mac e iPhone).
+
+### Adicionado
+- Testes E2E rodando em Chromium, Firefox e WebKit (motor do Safari), em paralelo no CI.
+- Teste em iPhone emulado: sem rolagem lateral e sem zoom ao tocar nos campos.
+- Ícones PNG para a tela inicial do iPhone (180 px) e do Android (192/512 px).
+### Corrigido
+- iPhone dava zoom ao tocar nos campos (fonte < 16 px).
+- Safari ignorava o ícone da tela inicial (era SVG).
+- Trocar de aba sem internet falhava em silêncio; agora aparece "Sem conexão".
+- Tocar em "Entrar" antes da página carregar recarregava a tela (botão só ativa com o script pronto).
+- `/api/now` com 3 casas de milissegundo, formato lido por qualquer navegador.
+- Prefixo `-webkit-` e altura `dvh` que faltavam para o Safari.
+
 ## [1.3.0] — 2026-12-01
 Revisão completa com auditoria de segurança, revisão de código, auditoria de acessibilidade e
 estratégia de testes. Cada bug encontrado ganhou um teste de regressão.

@@ -57,6 +57,15 @@ ocupando o horário e a cota do dia. O horizonte é limitado a 120 dias. As regr
 falhar (sem sobreposição, dentro do dia, antes do prazo, foco diário, aviso quando não cabe) são
 verificadas por testes de propriedade (Hypothesis) em `tests/unit/test_planner_properties.py`.
 
+## Navegadores suportados
+
+Chrome/Edge, Firefox e Safari (macOS e iOS), nas versões atuais. Regras para manter isso:
+- campos com fonte de pelo menos 16px no celular (senão o iPhone dá zoom);
+- `backdrop-filter` sempre com `-webkit-backdrop-filter`; altura de tela com `100vh` + `100dvh`;
+- ícone da tela inicial do iPhone em PNG (`apple-touch-icon.png`);
+- datas da API em ISO com milissegundos (3 casas), que todo `Date.parse` entende;
+- nada de recurso novo sem conferir o suporte no Safari (caniuse.com).
+
 ## Modelo de segurança
 
 | Ameaça | Defesa |
@@ -102,7 +111,7 @@ flowchart LR
 - Python 3.12, `ruff` para lint e formatação (`make fmt`), linhas de até 120.
 - Nomes de domínio em português (evento, rotina, tarefa); código e camadas em inglês.
 - Toda regra nova no `core` ganha teste em `tests/unit`; toda rota nova ganha teste em `tests/api`;
-  fluxos de tela, em `tests/e2e` (Playwright). Bug corrigido = teste de regressão que falhava antes.
+  fluxos de tela, em `tests/e2e` (Playwright), que rodam em Chromium, Firefox e WebKit (Safari). Bug corrigido = teste de regressão que falhava antes.
 - Cobertura mínima de 90% (o CI falha abaixo disso).
 - Dependências: edite `requirements*.in` e rode `make lock`; nunca edite os `.txt` à mão.
 - Variável de ambiente nova: adicionar em `Config`, `Config.from_env`, `.env.example` e `render.yaml`.

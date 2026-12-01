@@ -108,3 +108,9 @@ def test_config_le_variaveis_de_ambiente(monkeypatch):
     monkeypatch.setenv("RENDER", "true")
     cfg = Config.from_env()
     assert cfg.auth_enabled and cfg.session_days == 30 and cfg.cookie_secure
+
+
+def test_botao_de_entrar_so_funciona_depois_do_script_carregar(client):
+    html = client.get("/login").text
+    assert 'id="btn" disabled' in html
+    assert 'method="post"' in html  # nunca GET: nada do formulário vai para a URL

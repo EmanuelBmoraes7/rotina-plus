@@ -36,3 +36,7 @@ $("f").onsubmit = async e => {
   } catch { fail("Sem conexão. Verifique a internet e tente de novo."); }
   btn.disabled = false; btn.classList.remove("loading");
 };
+
+// O botão nasce desativado no HTML: assim um toque antes deste script carregar
+// (internet lenta) não envia o formulário "na mão" e não recarrega a página.
+$("btn").disabled = false;

@@ -72,8 +72,19 @@ function errorMessage(detail, fallback) {
   return fallback;
 }
 
+/** Vira true quando a página está sendo fechada/recarregada: requisições cortadas não são erro. */
+let leaving = false;
+window.addEventListener("pagehide", () => { leaving = true; });
+window.addEventListener("pageshow", () => { leaving = false; });
+
 async function api(path, options = {}) {
-  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  let r;
+  try {
+    r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  } catch {
+    if (leaving) return new Promise(() => {}); // a página está saindo: não mostra erro
+    throw new Error("Sem conexão. Confira a internet e tente de novo.");
+  }
   if (r.status === 401) {
     location.href = "/login";
     throw new Error("Faça login");
@@ -122,7 +133,7 @@ function show(tab) {
     s.classList.toggle("hide", t !== tab);
     if (t === tab) { s.classList.remove("fade"); void s.offsetWidth; s.classList.add("fade"); }
   });
-  ({ mes: renderMonth, dia: renderDay, add: renderLists, cfg: renderSettings })[tab]();
+  safe({ mes: renderMonth, dia: renderDay, add: renderLists, cfg: renderSettings }[tab])();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
