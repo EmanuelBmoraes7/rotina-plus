@@ -16,7 +16,8 @@ let mCur=new Date(), dCur=new Date(), settings={}, dayItems=[], todayItems=[];
 // ---------- navegação ----------
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>show(b.dataset.tab));
 function show(tab){
-  document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
+  document.querySelectorAll("[data-tab]").forEach(b=>{const on=b.dataset.tab===tab;b.classList.toggle("on",on);
+    if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   ["dia","mes","add","cfg"].forEach(t=>{const s=$("tab-"+t);s.classList.toggle("hide",t!==tab);if(t===tab){s.classList.remove("fade");void s.offsetWidth;s.classList.add("fade")}});
   ({mes:renderMonth,dia:renderDay,add:renderLists,cfg:renderCfg})[tab]();window.scrollTo({top:0,behavior:"smooth"});
 }
@@ -64,7 +65,7 @@ async function renderDay(){
     let h="";for(let H=H0;H<=H1;H++)h+=`<div class="hr" style="top:${(H-H0)*PX}px"><span>${String(H).padStart(2,"0")}:00</span></div>`;
     dayItems.forEach((i,idx)=>{const top=y(toMin(i.start))+1,ht=Math.max(24,y(toMin(i.end))-top-3),live=isToday&&toMin(i.start)<=nm&&nm<toMin(i.end);
       h+=`<div class="blk ${i.kind} ${i.done?"done":""} ${ht<46?"compact":""} ${live?"live":""}" style="top:${top}px;height:${ht}px;animation-delay:${idx*30}ms">
-        ${i.kind==="tarefa"?`<input type="checkbox" class="chk" ${i.done?"checked":""} data-id="${i.id}" title="Concluir">`:`<span class="ico">${ICON[i.kind]}</span>`}
+        ${i.kind==="tarefa"?`<input type="checkbox" class="chk" ${i.done?"checked":""} data-id="${i.id}" aria-label="Concluir: ${esc(i.title)}">`:`<span class="ico" aria-hidden="true">${ICON[i.kind]}</span>`}
         <div class="inner"><b>${esc(i.title)}</b><span class="t">${i.start} – ${i.end} · ${dur(span(i))}</span></div></div>`});
     if(isToday&&nm>=H0*60&&nm<=H1*60)h+=`<div class="nowline" style="top:${y(nm)}px"></div>`;
     $("tl").style.height=((H1-H0)*PX+8)+"px";$("tl").innerHTML=h;
@@ -94,13 +95,16 @@ async function renderMonth(){
   const weeks=Math.ceil((((first.getDay()+6)%7)+new Date(y,m+1,0).getDate())/7)*7;
   for(let i=0;i<weeks;i++){const d=new Date(start);d.setDate(start.getDate()+i);const k=iso(d),list=(by[k]||[]).filter(x=>x.kind!=="pausa");
     const tmin=list.filter(x=>x.kind==="tarefa").reduce((a,x)=>a+span(x),0);
-    h+=`<div class="cell ${d.getMonth()!==m?"out":""} ${k===today?"today":""}" data-d="${k}">
-      <div class="n"><b>${d.getDate()}</b>${tmin?`<span>🎯 ${dur(tmin)}</span>`:""}</div>
+    const sr=`${d.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"})}${list.length?"":", livre"}`;
+    h+=`<div class="cell ${d.getMonth()!==m?"out":""} ${k===today?"today":""}" data-d="${k}" role="button" tabindex="0"${k===today?' aria-current="date"':""}>
+      <span class="sr-only">${esc(sr)}:</span>
+      <div class="n" aria-hidden="true"><b>${d.getDate()}</b>${tmin?`<span>🎯 ${dur(tmin)}</span>`:""}</div>
       ${list.slice(0,4).map(x=>`<div class="chip ${x.kind} ${x.done?"done":""}" title="${esc(x.start+"–"+x.end+" "+x.title)}">${x.start} ${esc(x.title)}</div>`).join("")}
       ${list.length>4?`<div class="more">+${list.length-4} mais</div>`:""}
       <div class="dots">${list.slice(0,6).map(x=>`<i style="background:var(--${x.kind})"></i>`).join("")}</div></div>`}
   $("mGrid").innerHTML=h;
-  document.querySelectorAll(".cell").forEach(c=>c.onclick=()=>{dCur=parseISO(c.dataset.d);show("dia")});
+  document.querySelectorAll(".cell").forEach(c=>{const open=()=>{dCur=parseISO(c.dataset.d);show("dia")};
+    c.onclick=open;c.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}}});
 }
 $("mPrev").onclick=()=>{mCur=new Date(mCur.getFullYear(),mCur.getMonth()-1,1);renderMonth()};
 $("mNext").onclick=()=>{mCur=new Date(mCur.getFullYear(),mCur.getMonth()+1,1);renderMonth()};

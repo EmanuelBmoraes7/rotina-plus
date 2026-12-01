@@ -27,30 +27,32 @@
   <symbol id="i-wa" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20l1.2-4.2A8.5 8.5 0 1 1 20.5 11.5z"/><path d="M9 9.5c.3 2 1.8 3.8 4 4.6l1-1.1 1.6.7c-.2 1-1 1.6-2 1.6A6 6 0 0 1 8 9.8c0-1 .6-1.8 1.6-2l.7 1.6z" fill="currentColor" stroke="none"/></symbol>
 </svg>
 
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
 <header class="top">
   <div class="brand"><img src="/static/icon.svg" alt=""><div>Rotina<span class="grad-text">+</span><small>organize seu dia, do seu jeito</small></div></div>
-  <div class="seg" id="seg">
+  <nav class="seg" id="seg" aria-label="Seções">
     <button data-tab="dia" class="on">Hoje</button>
     <button data-tab="mes">Mês</button>
     <button data-tab="add">Adicionar</button>
     <button data-tab="cfg">Ajustes</button>
-  </div>
+  </nav>
   <span class="sp"></span>
-  <a class="ibtn" href="/calendar.ics" data-tip="Baixar calendário (.ics)"><svg><use href="#i-down"/></svg></a>
-  <button class="ibtn" id="gpush" data-tip="Enviar ao Google Agenda"><svg><use href="#i-g"/></svg></button>
-  <button class="ibtn" id="test" data-tip="Testar WhatsApp"><svg><use href="#i-wa"/></svg></button>
-  <button class="btn pri" id="gen"><svg><use href="#i-spark"/></svg>Organizar meu mês</button>
+  <a class="ibtn" href="/calendar.ics" data-tip="Baixar calendário (.ics)" aria-label="Baixar calendário (.ics)"><svg aria-hidden="true" focusable="false"><use href="#i-down"/></svg></a>
+  <button class="ibtn" id="gpush" data-tip="Enviar ao Google Agenda" aria-label="Enviar ao Google Agenda"><svg aria-hidden="true" focusable="false"><use href="#i-g"/></svg></button>
+  <button class="ibtn" id="test" data-tip="Testar WhatsApp" aria-label="Testar WhatsApp"><svg aria-hidden="true" focusable="false"><use href="#i-wa"/></svg></button>
+  <button class="btn pri" id="gen"><svg aria-hidden="true" focusable="false"><use href="#i-spark"/></svg>Organizar meu mês</button>
 </header>
 
-<main>
-  <div id="warn" class="hide"><b>💡 Alguns ajustes</b><ul id="warnList"></ul></div>
+<main id="conteudo">
+  <h1 class="sr-only">Rotina+ — minha rotina</h1>
+  <div id="warn" class="hide" role="status" aria-live="polite"><b>💡 Alguns ajustes</b><ul id="warnList"></ul></div>
 
   <!-- HOJE / DIA -->
   <section id="tab-dia" class="fade">
     <div class="hero glass">
       <div>
         <div class="hello" id="hello">Olá</div>
-        <h1 id="greet">Vamos organizar seu dia?</h1>
+        <h2 class="greet" id="greet">Vamos organizar seu dia?</h2>
         <div class="date" id="todayDate"></div>
         <div id="curBox"></div>
         <div class="chips" id="heroChips"></div>
@@ -105,34 +107,34 @@
   <section id="tab-add" class="hide">
     <div class="two" style="margin-top:4px">
       <div class="glass pad">
-        <h3>✍️ O que você tem esse mês?</h3>
+        <h2>✍️ O que você tem esse mês?</h2>
         <p class="sub">Escreva uma coisa por linha. O Rotina+ encaixa tudo nos seus horários livres.</p>
         <textarea id="bulk" spellcheck="false" placeholder="seg-sex 08:00-17:00 Trabalho&#10;ter,qui 19:00-20:00 Pilates&#10;&#10;12/12 15:00-16:00 Dentista&#10;20/12 20:00-23:00 Aniversário da Bia&#10;&#10;tarefa: Estudar para a prova | 8h | até 15/12 | alta&#10;tarefa: Ler um livro | 5h | até 31/12 | noite"></textarea>
         <div class="row">
-          <button class="btn pri" id="imp"><svg><use href="#i-spark"/></svg>Adicionar e organizar</button>
+          <button class="btn pri" id="imp"><svg aria-hidden="true" focusable="false"><use href="#i-spark"/></svg>Adicionar e organizar</button>
           <label class="sw" style="padding:8px 12px"><input type="checkbox" id="impReplace"> Começar do zero</label>
           <span class="sp"></span>
-          <button class="btn soft" id="gpull"><svg><use href="#i-down"/></svg>Trazer do Google</button>
+          <button class="btn soft" id="gpull"><svg aria-hidden="true" focusable="false"><use href="#i-down"/></svg>Trazer do Google</button>
         </div>
         <div id="impRes"></div>
       </div>
       <div class="glass pad">
-        <h3>💡 Como escrever</h3>
+        <h2>💡 Como escrever</h2>
         <p class="sub">Toque num exemplo para adicioná-lo.</p>
         <div class="ex">
-          <div class="excard" data-ex="15/12 14:00-15:30 Consulta"><small style="color:var(--evento)">Compromisso · data fixa</small><code>15/12 14:00-15:30 Consulta</code></div>
-          <div class="excard" data-ex="seg,qua,sex 07:00-08:00 Academia"><small style="color:var(--rotina)">Rotina · toda semana</small><code>seg,qua,sex 07:00-08:00 Academia
-todo dia · dias úteis · fim de semana</code></div>
-          <div class="excard" data-ex="tarefa: Estudar inglês | 6h | até 20/12 | manhã"><small style="color:var(--tarefa)">Tarefa · o app encaixa pra você</small><code>tarefa: Estudar inglês | 6h | até 20/12 | manhã
-opções: alta · média · baixa · manhã · tarde · noite</code></div>
+          <button type="button" class="excard" data-ex="15/12 14:00-15:30 Consulta"><small style="color:#c2185b">Compromisso · data fixa</small><code>15/12 14:00-15:30 Consulta</code></button>
+          <button type="button" class="excard" data-ex="seg,qua,sex 07:00-08:00 Academia"><small style="color:#5b3fd6">Rotina · toda semana</small><code>seg,qua,sex 07:00-08:00 Academia
+todo dia · dias úteis · fim de semana</code></button>
+          <button type="button" class="excard" data-ex="tarefa: Estudar inglês | 6h | até 20/12 | manhã"><small style="color:#0d7d6b">Tarefa · o app encaixa pra você</small><code>tarefa: Estudar inglês | 6h | até 20/12 | manhã
+opções: alta · média · baixa · manhã · tarde · noite</code></button>
         </div>
         <p class="hint" style="margin-top:14px">Durações: <b>6h</b>, <b>1h30</b>, <b>45min</b> · Use <b>a partir de dd/mm</b> para começar depois.</p>
       </div>
     </div>
     <div class="two" style="margin-top:18px">
-      <div class="glass pad"><h3>📌 Compromissos</h3><ul class="lst" id="lEvents"></ul>
-        <h3 style="margin-top:22px">🔁 Rotinas</h3><ul class="lst" id="lRoutines"></ul></div>
-      <div class="glass pad"><h3>🎯 Tarefas</h3><ul class="lst" id="lTasks"></ul></div>
+      <div class="glass pad"><h2>📌 Compromissos</h2><ul class="lst" id="lEvents"></ul>
+        <h2 style="margin-top:22px">🔁 Rotinas</h2><ul class="lst" id="lRoutines"></ul></div>
+      <div class="glass pad"><h2>🎯 Tarefas</h2><ul class="lst" id="lTasks"></ul></div>
     </div>
   </section>
 
@@ -141,43 +143,43 @@ opções: alta · média · baixa · manhã · tarde · noite</code></div>
     <div class="glass pad" style="margin-top:4px">
       <div class="form" id="cfgForm">
         <div class="sect">Você</div>
-        <div><label class="f">Seu nome</label><input type="text" name="user_name" placeholder="Como quer ser chamada?"></div>
+        <div><label class="f" for="cfg-user_name">Seu nome</label><input type="text" id="cfg-user_name" name="user_name" placeholder="Como quer ser chamada?"></div>
         <div class="sect">Seu dia</div>
-        <div><label class="f">Começo o dia às</label><input type="time" name="day_start"></div>
-        <div><label class="f">Encerro o dia às</label><input type="time" name="day_end"></div>
-        <div><label class="f">Almoço — início</label><input type="time" name="lunch_start"></div>
-        <div><label class="f">Almoço — fim</label><input type="time" name="lunch_end"></div>
-        <div><label class="f">Respiro entre atividades (min)</label><input type="number" name="buffer_min"></div>
-        <div><label class="f">Máximo de tarefas por dia (min)</label><input type="number" name="max_focus_per_day"></div>
+        <div><label class="f" for="cfg-day_start">Começo o dia às</label><input type="time" id="cfg-day_start" name="day_start"></div>
+        <div><label class="f" for="cfg-day_end">Encerro o dia às</label><input type="time" id="cfg-day_end" name="day_end"></div>
+        <div><label class="f" for="cfg-lunch_start">Almoço — início</label><input type="time" id="cfg-lunch_start" name="lunch_start"></div>
+        <div><label class="f" for="cfg-lunch_end">Almoço — fim</label><input type="time" id="cfg-lunch_end" name="lunch_end"></div>
+        <div><label class="f" for="cfg-buffer_min">Respiro entre atividades (min)</label><input type="number" id="cfg-buffer_min" name="buffer_min"></div>
+        <div><label class="f" for="cfg-max_focus_per_day">Máximo de tarefas por dia (min)</label><input type="number" id="cfg-max_focus_per_day" name="max_focus_per_day"></div>
         <label class="sw" style="align-self:end"><input type="checkbox" name="spread"> Espalhar tarefas até o prazo</label>
         <div class="sect">Lembretes</div>
-        <div><label class="f">Avisar quantos min antes do fim</label><input type="text" name="alerts_before_end" placeholder="20,5"></div>
-        <div><label class="f">Lembrete no Google Agenda (min antes)</label><input type="number" name="gcal_reminder_min"></div>
+        <div><label class="f" for="cfg-alerts_before_end">Avisar quantos min antes do fim</label><input type="text" id="cfg-alerts_before_end" name="alerts_before_end" placeholder="20,5"></div>
+        <div><label class="f" for="cfg-gcal_reminder_min">Lembrete no Google Agenda (min antes)</label><input type="number" id="cfg-gcal_reminder_min" name="gcal_reminder_min"></div>
         <label class="sw" style="align-self:end"><input type="checkbox" name="notify_start"> Avisar quando começar</label>
         <label class="sw" style="align-self:end"><input type="checkbox" name="notify_end"> Avisar no fim + próxima</label>
       </div>
-      <div class="row" style="margin-top:22px"><button class="btn pri" id="cfgSave"><svg><use href="#i-spark"/></svg>Salvar e reorganizar</button>
-        <button class="btn soft" id="test2"><svg><use href="#i-wa"/></svg>Testar WhatsApp</button>
-        <a class="btn soft" href="/calendar.ics" style="text-decoration:none"><svg><use href="#i-down"/></svg>Baixar .ics</a>
-        <button class="btn soft" id="gpush2"><svg><use href="#i-g"/></svg>Google Agenda</button></div>
+      <div class="row" style="margin-top:22px"><button class="btn pri" id="cfgSave"><svg aria-hidden="true" focusable="false"><use href="#i-spark"/></svg>Salvar e reorganizar</button>
+        <button class="btn soft" id="test2"><svg aria-hidden="true" focusable="false"><use href="#i-wa"/></svg>Testar WhatsApp</button>
+        <a class="btn soft" href="/calendar.ics" style="text-decoration:none"><svg aria-hidden="true" focusable="false"><use href="#i-down"/></svg>Baixar .ics</a>
+        <button class="btn soft" id="gpush2"><svg aria-hidden="true" focusable="false"><use href="#i-g"/></svg>Google Agenda</button></div>
       <p class="hint" style="margin-top:16px">📱 No celular: abra no navegador e toque em <b>Adicionar à tela inicial</b> — o Rotina+ vira um app.<br>
         🗓️ Assinar o calendário: <code class="u" id="icsUrl" style="word-break:break-all"></code></p>
       <div class="row" style="margin-top:6px">
-        <a class="btn soft" href="/api/export" style="text-decoration:none"><svg><use href="#i-down"/></svg>Baixar backup</a>
+        <a class="btn soft" href="/api/export" style="text-decoration:none"><svg aria-hidden="true" focusable="false"><use href="#i-down"/></svg>Baixar backup</a>
         <button class="btn soft" id="logout">Sair</button>
       </div>
     </div>
   </section>
 </main>
 
-<nav class="bnav glass" id="bnav">
-  <button data-tab="dia" class="on"><svg><use href="#i-sun"/></svg>Hoje</button>
-  <button data-tab="mes"><svg><use href="#i-cal"/></svg>Mês</button>
-  <button data-tab="add"><svg><use href="#i-plus"/></svg>Adicionar</button>
-  <button data-tab="cfg"><svg><use href="#i-gear"/></svg>Ajustes</button>
+<nav class="bnav glass" id="bnav" aria-label="Seções">
+  <button data-tab="dia" class="on"><svg aria-hidden="true" focusable="false"><use href="#i-sun"/></svg>Hoje</button>
+  <button data-tab="mes"><svg aria-hidden="true" focusable="false"><use href="#i-cal"/></svg>Mês</button>
+  <button data-tab="add"><svg aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Adicionar</button>
+  <button data-tab="cfg"><svg aria-hidden="true" focusable="false"><use href="#i-gear"/></svg>Ajustes</button>
 </nav>
-<button class="fab" id="fab" aria-label="Organizar meu mês"><svg><use href="#i-spark"/></svg></button>
-<div class="toast" id="toast"></div>
+<button class="fab" id="fab" aria-label="Organizar meu mês"><svg aria-hidden="true" focusable="false"><use href="#i-spark"/></svg></button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/static/js/app.js" defer></script>
 </body>

@@ -50,21 +50,22 @@
 </header>
 
 <main class="side">
-  <form class="form" id="f" novalidate>
+  <h1 class="sr-only">Entrar no Rotina+</h1>
+  <form class="form" id="f" novalidate aria-labelledby="loginTitle">
     <div id="formBody">
       <div class="hello" id="hello">Olá</div>
-      <h1>Bem-vinda de <span class="grad">volta</span> 💜</h1>
+      <h2 id="loginTitle" class="title">Bem-vinda de <span class="grad">volta</span> 💜</h2>
       <p class="lead">Entre para ver como está o seu dia.</p>
 
       <label for="pw">Senha</label>
       <div class="field">
-        <svg class="lock"><use href="#i-lock"/></svg>
-        <input type="password" id="pw" placeholder="Digite sua senha" autocomplete="current-password" required autofocus>
-        <button type="button" class="eye" id="eye" aria-label="Mostrar senha"><svg><use href="#i-eye"/></svg></button>
+        <svg class="lock" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg>
+        <input type="password" id="pw" placeholder="Digite sua senha" autocomplete="current-password" required autofocus aria-describedby="caps errMsg">
+        <button type="button" class="eye" id="eye" aria-label="Mostrar senha"><svg aria-hidden="true" focusable="false"><use href="#i-eye"/></svg></button>
       </div>
-      <div class="caps" id="caps">⇪ Caps Lock está ligado</div>
+      <div class="caps" id="caps" role="status">⇪ Caps Lock está ligado</div>
 
-      <button type="submit" class="btn" id="btn"><span class="spin"></span><span class="lbl">Entrar</span><svg width="18" height="18" class="arr"><use href="#i-arrow"/></svg></button>
+      <button type="submit" class="btn" id="btn"><span class="spin"></span><span class="lbl">Entrar</span><svg width="18" height="18" class="arr" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></button>
       <div class="err" id="err" role="alert"><span>⚠️</span><span id="errMsg"></span></div>
 
       <div class="tips"><span>📱</span><div><b>Dica:</b> depois de entrar, toque em <b>Adicionar à tela inicial</b> no navegador e use o Rotina+ como um app.</div></div>
