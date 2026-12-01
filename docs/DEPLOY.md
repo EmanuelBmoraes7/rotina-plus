@@ -43,7 +43,7 @@ flowchart LR
    | Variável | Valor |
    |---|---|
    | `DATABASE_URL` | a connection string do Neon |
-   | `APP_PASSWORD` | a senha que a Sophia vai usar para entrar |
+   | `APP_PASSWORD` | a senha que a Sophia vai usar para entrar (**mínimo 12 caracteres** — sem ela o app não sobe) |
    | `CALLMEBOT_PHONE` | número de WhatsApp que recebe os avisos, ex. `+5563999999999` |
    | `CALLMEBOT_APIKEY` | a chave do CallMeBot (passo 4) |
    | `GOOGLE_TOKEN_JSON` | deixe vazio (opcional, passo 6) |
@@ -97,7 +97,7 @@ secreto) e assine em Google Agenda → *Outras agendas → Do URL*.
 | Atualizar | `git push` na `main` → CI → deploy automático |
 | Voltar versão | Render → **Deploys** → *Rollback* |
 | Trocar senha | Render → *Environment* → `APP_PASSWORD` → salvar. **Desloga todos os aparelhos.** |
-| Sair de todos os aparelhos | Trocar a senha (acima) |
+| Sair de todos os aparelhos | App → Ajustes → **Sair de todos os aparelhos** (ou trocar a senha) |
 
 ## Limites do plano grátis (e o que acontece)
 

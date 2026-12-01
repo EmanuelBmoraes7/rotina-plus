@@ -12,6 +12,7 @@ app/
 ├── scheduler.py         AlertScheduler: laço de avisos + cache em memória
 │
 ├── core/                regras de negócio puras (sem I/O)
+│   ├── timeutil.py      ÚNICA implementação de horário/data (entende "24:00")
 │   ├── models.py        dataclasses: Event, Routine, Task, PlanItem, Settings, Alert
 │   ├── planner.py       algoritmo que encaixa as tarefas nos horários livres
 │   ├── parser.py        texto livre → eventos/rotinas/tarefas
@@ -28,7 +29,7 @@ app/
 │   └── calendar.py      feed .ics, enviar/trazer do Google
 │
 ├── web/                 HTTP
-│   ├── security.py      sessão, login, guard, headers, limite de tentativas
+│   ├── security.py      sessão, login, guard, headers, limites de requisição, logs sem segredos
 │   ├── schemas.py       validação Pydantic das entradas
 │   ├── deps.py          acesso ao estado do app (config, notifier, limiter)
 │   ├── routes/          um arquivo por área: pages, auth, items, plan, calendar, system
@@ -40,18 +41,49 @@ app/
     └── icon.svg
 ```
 
+## Regras de horário
+
+- Horários são texto `HH:MM`. Um bloco que termina à meia-noite tem fim `24:00`.
+- Atividades que passam da meia-noite viram **dois blocos** (até `24:00` e a partir de `00:00`).
+  Os avisos tratam os dois como uma atividade só: "Agora" no começo do primeiro, "Faltam X" e
+  "Fim" no fim do segundo.
+- "Hoje" é sempre o dia **no fuso do servidor** (`TZ_NAME`); o navegador sincroniza o relógio por `/api/now`.
+
+## Planejador
+
+Ordem de escolha em cada horário livre: período preferido → **urgência** (prazo hoje/amanhã) →
+prioridade → prazo mais próximo → alternância. Blocos já feitos são mantidos ao regerar e continuam
+ocupando o horário e a cota do dia. O horizonte é limitado a 120 dias. As regras que nunca podem
+falhar (sem sobreposição, dentro do dia, antes do prazo, foco diário, aviso quando não cabe) são
+verificadas por testes de propriedade (Hypothesis) em `tests/unit/test_planner_properties.py`.
+
+## Modelo de segurança
+
+| Ameaça | Defesa |
+|---|---|
+| Adivinhar a senha | Mínimo de 12 caracteres em produção; limite por IP (último item do `X-Forwarded-For`, escrito pelo proxy) **e** global |
+| App sem senha por engano | Em produção (`RENDER`) o app não sobe sem `APP_PASSWORD` |
+| Cookie roubado / aparelho perdido | "Sair de todos os aparelhos" (avança a época das sessões) ou trocar a senha |
+| Link do calendário vazado | Token derivado da senha: trocar a senha revoga o link |
+| XSS / clickjacking | Escape em todo HTML gerado, CSP `script-src 'self'`, `frame-ancestors 'none'` |
+| CSRF | Cookie `SameSite=Lax` + API só JSON (sem CORS) |
+| Corpo gigante / `Range` abusivo | Limite de 64 KB por requisição; header `Range` descartado |
+| Segredos em log | `httpx` só loga avisos; query string removida do access log |
+| Dependência vulnerável | Lock com hashes (`pip-compile`), `pip-audit` no CI, Dependabot |
+
 ## Fluxo de uma requisição
 
 ```mermaid
 flowchart LR
-    R[Requisição] --> S[SessionMiddleware] --> G[guard<br/>security.install] --> W[invalida cache<br/>se for escrita] --> RT[routes/*] --> SV[services/*] --> C[core/*]
+    R[Requisição] --> L[RequestLimits<br/>64 KB, sem Range] --> S[SessionMiddleware] --> G[guard<br/>security.install] --> W[invalida cache<br/>se for escrita] --> RT[routes/*] --> SV[services/*] --> C[core/*]
     SV --> I[infra/*]
 ```
 
-1. **Sessão** lê o cookie assinado.
-2. **guard** libera rotas públicas, sessões válidas ou o `.ics` com token; senão 401 (API) ou redireciona ao `/login`. Também aplica os headers de segurança e renova a sessão 1x por dia.
-3. Escritas bem-sucedidas em `/api/*` marcam o cache do agendador como sujo.
-4. A rota valida a entrada (`schemas.py`) e chama um serviço; serviços chamam `core` e `infra`.
+1. **Limites** recusam corpos grandes demais e descartam o header `Range`.
+2. **Sessão** lê o cookie assinado.
+3. **guard** libera rotas públicas, sessões válidas ou o `.ics` com token; senão 401 (API) ou redireciona ao `/login`. Também aplica os headers de segurança e renova a sessão 1x por dia.
+4. Escritas bem-sucedidas em `/api/*` marcam o cache do agendador como sujo.
+5. A rota valida a entrada (`schemas.py`) e chama um serviço; serviços chamam `core` e `infra`.
 
 ## Decisões
 
@@ -69,7 +101,10 @@ flowchart LR
 
 - Python 3.12, `ruff` para lint e formatação (`make fmt`), linhas de até 120.
 - Nomes de domínio em português (evento, rotina, tarefa); código e camadas em inglês.
-- Toda regra nova no `core` ganha teste em `tests/unit`; toda rota nova ganha teste em `tests/api`.
+- Toda regra nova no `core` ganha teste em `tests/unit`; toda rota nova ganha teste em `tests/api`;
+  fluxos de tela, em `tests/e2e` (Playwright). Bug corrigido = teste de regressão que falhava antes.
+- Cobertura mínima de 90% (o CI falha abaixo disso).
+- Dependências: edite `requirements*.in` e rode `make lock`; nunca edite os `.txt` à mão.
 - Variável de ambiente nova: adicionar em `Config`, `Config.from_env`, `.env.example` e `render.yaml`.
 
 ## Como adicionar…

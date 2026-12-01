@@ -14,11 +14,13 @@ Sem `make` (Windows): veja os comandos equivalentes dentro do `Makefile`.
 ## Antes de abrir um PR
 
 ```bash
-make check            # ruff + pytest
+make check            # ruff + pytest (cobertura ≥ 90%) + E2E + pip-audit
 make test-pg          # opcional: testes no Postgres
 ```
 
-O CI roda lint, testes em SQLite **e** Postgres e o build do Docker. O Render só publica se tudo passar.
+Corrigiu um bug? Escreva antes o teste que reproduz o problema (ele deve falhar), depois corrija.
+
+O CI roda lint, auditoria de dependências, testes em SQLite **e** Postgres com cobertura mínima, testes E2E com auditoria de acessibilidade e o build do Docker. O Render só publica se tudo passar.
 
 ## Fluxo
 

@@ -12,7 +12,7 @@ services:
     envVars:
       - key: DATABASE_URL       # connection string do Neon (pooled)
         sync: false
-      - key: APP_PASSWORD       # senha de acesso ao app
+      - key: APP_PASSWORD       # senha de acesso ao app (obrigatória, 12+ caracteres)
         sync: false
       - key: SECRET_KEY         # assina o cookie de login
         generateValue: true

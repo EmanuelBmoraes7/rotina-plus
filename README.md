@@ -33,14 +33,15 @@ app/
 ├── main.py        create_app() — monta o app a partir do Config
 ├── config.py      única leitura de variáveis de ambiente
 ├── scheduler.py   avisos do WhatsApp (laço + cache)
-├── core/          regras puras: planejador, parser, alertas, .ics
+├── core/          regras puras: planejador, parser, alertas, .ics, horário
 ├── infra/         banco (SQLAlchemy), WhatsApp, Google Agenda
 ├── services/      casos de uso: importar, gerar plano, calendário
 ├── web/           segurança, schemas, rotas por área, templates
 └── static/        css/, js/, ícone
 tests/
-├── unit/          núcleo, agendador, Google (mock)
-└── api/           fluxos HTTP, login e segurança — SQLite e Postgres no CI
+├── unit/          núcleo (inclui testes de propriedade), agendador, WhatsApp, Google
+├── api/           fluxos HTTP, login, segurança e regressões — SQLite e Postgres
+└── e2e/           navegador real (Playwright) + auditoria de acessibilidade (axe)
 docs/              ARCHITECTURE.md · DEPLOY.md
 ```
 
@@ -68,9 +69,12 @@ docker compose up --build
 
 ### Qualidade
 ```bash
-make check      # ruff + pytest (SQLite)
+make check      # ruff + pytest (cobertura ≥ 90%) + E2E + pip-audit
 make test-pg    # pytest no Postgres
 ```
+- **109 testes**, cobertura de 92%, rodando em SQLite e Postgres no CI.
+- Planejador verificado com **testes de propriedade** (centenas de agendas aleatórias por execução).
+- **WCAG 2.1 AA** sem violações no axe-core; **pip-audit** sem vulnerabilidades conhecidas.
 Como contribuir: **[CONTRIBUTING.md](CONTRIBUTING.md)** · Histórico: **[CHANGELOG.md](CHANGELOG.md)**
 
 ## Como usar
@@ -100,7 +104,8 @@ tarefa: Projeto de POO | 6h | até 20/12 | noite
 ## Acesso e segurança
 - **Login só no primeiro acesso de cada aparelho.** A sessão dura 1 ano (`SESSION_DAYS`) e se renova
   com o uso — quem abre o app ao menos 1x por ano nunca mais digita a senha.
-- **Trocar `APP_PASSWORD` desloga todos os aparelhos** (útil se um celular for perdido).
+- **Sair de todos os aparelhos** em Ajustes (ou trocar `APP_PASSWORD`) — útil se um celular for perdido.
+- Senha obrigatória em produção (12+ caracteres), limite de tentativas por IP e global.
 - Cookie assinado, `HttpOnly`, `Secure` e `SameSite=Lax`.
 - Limite de tentativas de login por IP; comparação de senha em tempo constante.
 - CSP sem scripts inline, `X-Frame-Options`, HSTS, `noindex`; docs da API desativadas.

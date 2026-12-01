@@ -2,6 +2,36 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.3.0] — 2026-12-01
+Revisão completa com auditoria de segurança, revisão de código, auditoria de acessibilidade e
+estratégia de testes. Cada bug encontrado ganhou um teste de regressão.
+
+### Segurança
+- Limite de tentativas de login por IP real (último item do `X-Forwarded-For`) e limite global.
+- Produção não sobe sem `APP_PASSWORD` (mínimo 12 caracteres).
+- Starlette atualizado (CVE-2025-62727); dependências travadas com hash e `pip-audit` no CI.
+- Chave do CallMeBot e token do calendário não aparecem mais nos logs.
+- Corpo de requisição limitado a 64 KB; header `Range` descartado.
+- Token do calendário muda junto com a senha; "Sair de todos os aparelhos".
+- Validação mais rígida (horários, datas canônicas, limites de tamanho, coerência das tarefas).
+### Corrigido
+- Rotina até 00:00 criava um bloco fantasma de 24 h; blocos até a meia-noite perdiam 1 minuto.
+- Eventos que passam da meia-noite agora ocupam o dia seguinte; avisos não duplicam na virada.
+- Regerar o plano ignorava blocos já feitos (sobreposição e foco diário estourado).
+- Aviso podia ser enviado várias vezes se o banco falhasse; um erro bloqueava os outros avisos.
+- Invalidação do cache do agendador podia se perder durante a recarga.
+- "Começar do zero" com linha inválida apagava tudo; importação agora é atômica.
+- Configurações inválidas (ex.: almoço "12h") quebravam a geração do plano.
+- Parser aceitava "segredo" como segunda-feira e fim antes do início; "a partir de" caía no ano errado.
+- Tarefa urgente agora passa na frente de tarefa de prioridade alta com prazo distante.
+- Google: envio limpa todo o horizonte; importar atualiza e remove eventos alterados/cancelados.
+- App usa o fuso do servidor, acompanha a virada do dia e mostra erros em vez de falhar em silêncio.
+### Acessibilidade
+- WCAG 2.1 AA sem violações no axe-core: contraste, rótulos, teclado, foco visível, títulos, `aria-live`.
+### Testes
+- 109 testes: propriedades do planejador (Hypothesis), regressões, WhatsApp, Google, agendador e
+  E2E no navegador com auditoria de acessibilidade. Cobertura mínima de 90% no CI.
+
 ## [1.2.0] — 2026-12-01
 ### Adicionado
 - Login só no primeiro acesso de cada aparelho: sessão de 1 ano (`SESSION_DAYS`), renovada com o uso.
