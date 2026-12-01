@@ -5,7 +5,7 @@ Configurar uma vez:
   2. Tela de consentimento OAuth (tipo Externo, adicione seu e-mail como usuário de teste).
   3. Credenciais → ID do cliente OAuth → "App para computador" → baixe como credentials.json
      e coloque na raiz do projeto.
-  4. Rode:  python -m app.gcal auth   (abre o navegador; gera data/google_token.json)
+  4. Rode:  python -m app.infra.gcal auth   (abre o navegador; gera data/google_token.json)
 
 Depois disso, o botão "Google Agenda" na tela envia a rotina (e pode importar seus eventos).
 """
@@ -17,8 +17,8 @@ import os
 import sys
 from datetime import date, datetime, time, timedelta
 
-from .alerts import item_window
-from .models import Event, PlanItem
+from ..core.alerts import item_window
+from ..core.models import Event, PlanItem
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
 TAG = "rotinaPlus"
@@ -47,7 +47,7 @@ def get_service(interactive: bool = False):
         creds.refresh(Request())
     if not creds or not creds.valid:
         if not interactive:
-            raise RuntimeError("Google Agenda não autorizado. Rode no terminal: python -m app.gcal auth")
+            raise RuntimeError("Google Agenda não autorizado. Rode no terminal: python -m app.infra.gcal auth")
         from google_auth_oauthlib.flow import InstalledAppFlow
 
         creds = InstalledAppFlow.from_client_secrets_file(_creds_file(), SCOPES).run_local_server(port=0)
@@ -161,4 +161,4 @@ if __name__ == "__main__":
         print("✅ Google Agenda autorizado. Token salvo em", _token())
         print("   Para produção, copie o conteúdo desse arquivo para a variável GOOGLE_TOKEN_JSON.")
     else:
-        print("Uso: python -m app.gcal auth")
+        print("Uso: python -m app.infra.gcal auth")

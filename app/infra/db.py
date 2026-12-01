@@ -31,7 +31,7 @@ from sqlalchemy import update as sa_update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from .models import Event, PlanItem, Routine, Settings, Task
+from ..core.models import Event, PlanItem, Routine, Settings, Task
 
 metadata = MetaData()
 
@@ -100,30 +100,37 @@ MODELS = {"events": Event, "routines": Routine, "tasks": Task}
 ORDER = {"events": (events.c.date, events.c.start), "routines": (routines.c.start,), "tasks": (tasks.c.deadline,)}
 
 _engine: Engine | None = None
-_engine_url: str | None = None
 
 
-def database_url() -> str:
-    url = os.getenv("DATABASE_URL", "").strip()
+def normalize_url(database_url: str, db_path: str) -> str:
+    """Sem DATABASE_URL → SQLite em db_path. postgres:// e postgresql:// → driver psycopg 3."""
+    url = (database_url or "").strip()
     if not url:
-        return f"sqlite:///{os.getenv('DB_PATH', 'data/rotina.db')}"
+        return f"sqlite:///{db_path}"
     for prefix in ("postgres://", "postgresql://"):
         if url.startswith(prefix):
             return "postgresql+psycopg://" + url[len(prefix) :]
     return url
 
 
+def configure(database_url: str = "", db_path: str = "data/rotina.db") -> Engine:
+    """Cria o engine. Chamado uma vez pelo create_app (e pelos testes)."""
+    global _engine
+    url = normalize_url(database_url, db_path)
+    if _engine is not None:
+        _engine.dispose()
+    if url.startswith("sqlite"):
+        path = url.removeprefix("sqlite:///")
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        _engine = create_engine(url, connect_args={"check_same_thread": False})
+    else:
+        _engine = create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=2, pool_recycle=300)
+    return _engine
+
+
 def engine() -> Engine:
-    global _engine, _engine_url
-    url = database_url()
-    if _engine is None or url != _engine_url:
-        if url.startswith("sqlite"):
-            path = url.removeprefix("sqlite:///")
-            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            _engine = create_engine(url, connect_args={"check_same_thread": False})
-        else:
-            _engine = create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=2, pool_recycle=300)
-        _engine_url = url
+    if _engine is None:
+        raise RuntimeError("Banco não configurado: chame db.configure() antes.")
     return _engine
 
 
@@ -132,6 +139,12 @@ def backend() -> str:
 
 
 def init():
+    metadata.create_all(engine())
+
+
+def reset():
+    """Apaga e recria todas as tabelas (usado nos testes)."""
+    metadata.drop_all(engine())
     metadata.create_all(engine())
 
 

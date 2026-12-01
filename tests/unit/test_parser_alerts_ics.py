@@ -1,10 +1,10 @@
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from app.alerts import due_alerts
-from app.ics import build_ics
-from app.models import PlanItem, Settings
-from app.parser import parse_text
+from app.core.alerts import due_alerts
+from app.core.ics import build_ics
+from app.core.models import PlanItem, Settings
+from app.core.parser import parse_text
 
 TZ = ZoneInfo("America/Araguaina")
 HOJE = date(2026, 11, 30)

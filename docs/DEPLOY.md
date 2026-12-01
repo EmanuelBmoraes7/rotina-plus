@@ -71,12 +71,16 @@ Então a ativação é feita no WhatsApp **da Sophia**:
 
 ## 5. Instalar no celular
 
-Abrir o link no navegador → entrar com a senha → **Compartilhar → Adicionar à Tela de Início** (iPhone)
-ou **⋮ → Instalar app** (Android). Vira um app com ícone próprio.
+Abrir o link no navegador → **Compartilhar → Adicionar à Tela de Início** (iPhone) ou
+**⋮ → Instalar app** (Android) → abrir pelo ícone novo e **entrar com a senha uma única vez**.
+
+> No iPhone, o app da tela inicial guarda o login separado do Safari — por isso o login
+> deve ser feito **depois** de instalar, já dentro do app. Daí em diante não pede mais
+> (a sessão dura 1 ano e se renova a cada uso).
 
 ## 6. Google Agenda (opcional)
 
-1. Siga a configuração do `credentials.json` no README e rode **no seu PC**: `python -m app.gcal auth`
+1. Siga a configuração do `credentials.json` no README e rode **no seu PC**: `python -m app.infra.gcal auth`
 2. Copie todo o conteúdo de `data/google_token.json` para a variável `GOOGLE_TOKEN_JSON` no Render.
 
 Alternativa sem configurar nada: em **Ajustes**, copie a URL do calendário (já vem com um token
@@ -92,7 +96,8 @@ secreto) e assine em Google Agenda → *Outras agendas → Do URL*.
 | Backup | App → Ajustes → **Baixar backup** (JSON). O Neon também guarda histórico para restauração. |
 | Atualizar | `git push` na `main` → CI → deploy automático |
 | Voltar versão | Render → **Deploys** → *Rollback* |
-| Trocar senha | Render → *Environment* → `APP_PASSWORD` → salvar (reinicia sozinho) |
+| Trocar senha | Render → *Environment* → `APP_PASSWORD` → salvar. **Desloga todos os aparelhos.** |
+| Sair de todos os aparelhos | Trocar a senha (acima) |
 
 ## Limites do plano grátis (e o que acontece)
 

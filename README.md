@@ -30,19 +30,21 @@ flowchart LR
 
 ```
 app/
-├── main.py       # API FastAPI, login, middlewares de segurança, agendador
-├── planner.py    # algoritmo que encaixa as tarefas (puro, sem I/O)
-├── parser.py     # entrada em texto livre → eventos, rotinas, tarefas
-├── alerts.py     # quais avisos disparar agora (puro)
-├── ics.py        # exportação .ics com alarmes
-├── gcal.py       # Google Agenda (opcional)
-├── notifier.py   # CallMeBot / Twilio / console
-├── db.py         # SQLAlchemy Core — SQLite local, Postgres em produção
-└── static/       # PWA (index.html, login.html, ícone)
-tests/            # 29 testes — rodam em SQLite e Postgres no CI
-docs/DEPLOY.md    # passo a passo do deploy gratuito
-render.yaml       # infraestrutura como código (Render Blueprint)
+├── main.py        create_app() — monta o app a partir do Config
+├── config.py      única leitura de variáveis de ambiente
+├── scheduler.py   avisos do WhatsApp (laço + cache)
+├── core/          regras puras: planejador, parser, alertas, .ics
+├── infra/         banco (SQLAlchemy), WhatsApp, Google Agenda
+├── services/      casos de uso: importar, gerar plano, calendário
+├── web/           segurança, schemas, rotas por área, templates
+└── static/        css/, js/, ícone
+tests/
+├── unit/          núcleo, agendador, Google (mock)
+└── api/           fluxos HTTP, login e segurança — SQLite e Postgres no CI
+docs/              ARCHITECTURE.md · DEPLOY.md
 ```
+
+Detalhes e convenções em **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ## 🚀 Deploy gratuito
 
@@ -52,11 +54,12 @@ render.yaml       # infraestrutura como código (Render Blueprint)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
+make install                                          # ou: pip install -r requirements-dev.txt
 cp .env.example .env
-uvicorn app.main:app --reload
+make dev                                              # ou: uvicorn app.main:create_app --factory --reload
 ```
 Abra **http://localhost:8000**. Sem `DATABASE_URL`, usa SQLite em `data/`. Sem `APP_PASSWORD`, não pede login.
+`make help` lista todos os comandos.
 
 Igual à produção (app + Postgres em containers):
 ```bash
@@ -65,10 +68,10 @@ docker compose up --build
 
 ### Qualidade
 ```bash
-ruff check . && ruff format --check .
-pytest -q                                                       # SQLite
-DATABASE_URL=postgresql://user:pass@localhost/rotina pytest -q  # Postgres
+make check      # ruff + pytest (SQLite)
+make test-pg    # pytest no Postgres
 ```
+Como contribuir: **[CONTRIBUTING.md](CONTRIBUTING.md)** · Histórico: **[CHANGELOG.md](CHANGELOG.md)**
 
 ## Como usar
 
@@ -94,10 +97,13 @@ tarefa: Projeto de POO | 6h | até 20/12 | noite
 4. Com **Espalhar** ligado, a cota diária = restante ÷ dias até o prazo (com 1 dia de folga), recalculada todo dia.
    Se algo não couber, aparece um aviso dizendo quanto faltou.
 
-## Segurança
-- Login por senha (`APP_PASSWORD`), cookie de sessão assinado, `HttpOnly`, `Secure` e `SameSite=Lax`.
+## Acesso e segurança
+- **Login só no primeiro acesso de cada aparelho.** A sessão dura 1 ano (`SESSION_DAYS`) e se renova
+  com o uso — quem abre o app ao menos 1x por ano nunca mais digita a senha.
+- **Trocar `APP_PASSWORD` desloga todos os aparelhos** (útil se um celular for perdido).
+- Cookie assinado, `HttpOnly`, `Secure` e `SameSite=Lax`.
 - Limite de tentativas de login por IP; comparação de senha em tempo constante.
-- CSP, `X-Frame-Options`, HSTS, `noindex`; docs da API desativadas em produção.
+- CSP sem scripts inline, `X-Frame-Options`, HSTS, `noindex`; docs da API desativadas.
 - Calendário `.ics` acessível só com token derivado da `SECRET_KEY`.
 - Segredos só em variáveis de ambiente; container roda sem root.
 
@@ -110,4 +116,4 @@ coloque a APIKEY em `CALLMEBOT_APIKEY` e use `WHATSAPP_PROVIDER=callmebot`.
 1. [Google Cloud Console](https://console.cloud.google.com/) → novo projeto → ative **Google Calendar API**.
 2. **Tela de consentimento OAuth** → Externo → adicione seu e-mail em *Usuários de teste*.
 3. **Credenciais** → *ID do cliente OAuth* → **App para computador** → baixe como `credentials.json` na raiz.
-4. `python -m app.gcal auth` → em produção, copie `data/google_token.json` para `GOOGLE_TOKEN_JSON`.
+4. `python -m app.infra.gcal auth` → em produção, copie `data/google_token.json` para `GOOGLE_TOKEN_JSON`.

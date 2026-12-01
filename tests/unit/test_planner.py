@@ -1,8 +1,8 @@
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from app.models import Event, Routine, Settings, Task
-from app.planner import generate_plan, subtract, to_min
+from app.core.models import Event, Routine, Settings, Task
+from app.core.planner import generate_plan, subtract, to_min
 
 TZ = ZoneInfo("America/Araguaina")
 SEG = datetime(2026, 11, 30, 6, 0, tzinfo=TZ)  # segunda, 06:00
