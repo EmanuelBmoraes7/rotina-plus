@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -24,27 +25,52 @@ log = logging.getLogger(__name__)
 
 
 class AlertCache:
+    """Plano de ontem/hoje/amanhã em memória.
+
+    `invalidate()` pode ser chamado por outra thread enquanto a recarga acontece; um contador de
+    geração garante que essa invalidação não se perde (a recarga só "limpa" a geração que viu).
+    """
+
     def __init__(self, refresh_minutes: int):
         self.refresh_minutes = refresh_minutes
-        self.dirty = True
+        self._generation = 1
+        self._loaded_generation = 0
+        self._lock = threading.Lock()
         self.day = None
         self.loaded_at = 0.0
         self.items: list[PlanItem] = []
         self.settings = Settings()
         self.sent: set[str] = set()
 
+    @property
+    def dirty(self) -> bool:
+        return self._loaded_generation != self._generation
+
+    @dirty.setter
+    def dirty(self, value: bool) -> None:  # usado pelos testes
+        with self._lock:
+            self._loaded_generation = 0 if value else self._generation
+
     def invalidate(self) -> None:
-        self.dirty = True
+        with self._lock:
+            self._generation += 1
 
     def ensure_fresh(self, now: datetime) -> None:
         stale = time.monotonic() - self.loaded_at > self.refresh_minutes * 60
         if not (self.dirty or stale or self.day != now.date()):
             return
+        with self._lock:
+            generation = self._generation
         d = now.date()
-        self.items = db.plan_between((d - timedelta(days=1)).isoformat(), (d + timedelta(days=1)).isoformat())
-        self.settings = db.get_settings()
-        self.sent = db.sent_keys()
-        self.day, self.loaded_at, self.dirty = d, time.monotonic(), False
+        items = db.plan_between((d - timedelta(days=1)).isoformat(), (d + timedelta(days=1)).isoformat())
+        settings = db.get_settings()
+        since = (d - timedelta(days=1)).isoformat()
+        # mantém também os enviados que não chegaram a ser gravados no banco (chave começa pela data)
+        sent = db.sent_keys() | {k for k in self.sent if k[:10] >= since}
+        self.items, self.settings, self.sent = items, settings, sent
+        self.day, self.loaded_at = d, time.monotonic()
+        with self._lock:
+            self._loaded_generation = generation
 
 
 class AlertScheduler:
@@ -58,16 +84,30 @@ class AlertScheduler:
         self.cache.invalidate()
 
     async def tick(self, now: datetime | None = None) -> int:
-        """Envia os avisos vencidos. Retorna quantos foram enviados."""
+        """Envia os avisos vencidos. Retorna quantos foram enviados.
+
+        A chave entra no conjunto de enviados ANTES de gravar no banco: se o banco falhar
+        (ex.: Postgres hibernando), o aviso não é repetido no próximo ciclo.
+        Um aviso com erro não impede os outros.
+        """
         now = now or self.cfg.now()
         await asyncio.to_thread(self.cache.ensure_fresh, now)
         sent = 0
         for alert in due_alerts(self.cache.items, self.cache.settings, now, self.cache.sent):
-            if await asyncio.to_thread(self.notifier.send, alert.message):
+            try:
+                delivered = await asyncio.to_thread(self.notifier.send, alert.message)
+            except Exception:
+                log.exception("Falha ao enviar aviso %s", alert.key)
+                continue
+            if not delivered:
+                continue
+            self.cache.sent.add(alert.key)
+            sent += 1
+            log.info("Aviso enviado: %s", alert.key)
+            try:
                 await asyncio.to_thread(db.mark_sent, alert.key)
-                self.cache.sent.add(alert.key)
-                sent += 1
-                log.info("Aviso enviado: %s", alert.key)
+            except Exception:
+                log.exception("Aviso enviado mas não gravado no banco: %s", alert.key)
         return sent
 
     async def _loop(self) -> None:

@@ -2,7 +2,8 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from app.core.models import Event, Routine, Settings, Task
-from app.core.planner import generate_plan, subtract, to_min
+from app.core.planner import generate_plan, subtract
+from app.core.timeutil import to_min
 
 TZ = ZoneInfo("America/Araguaina")
 SEG = datetime(2026, 11, 30, 6, 0, tzinfo=TZ)  # segunda, 06:00
@@ -105,4 +106,4 @@ def test_rotina_que_passa_da_meia_noite():
     r = [Routine("Plantão", "22:00", "02:00", "0", id=1)]
     items, _ = generate_plan(SEG, date(2026, 12, 1), [], r, [], Settings())
     rot = [(i.date, i.start, i.end) for i in items if i.kind == "rotina"]
-    assert ("2026-11-30", "22:00", "23:59") in rot and ("2026-12-01", "00:00", "02:00") in rot
+    assert ("2026-11-30", "22:00", "24:00") in rot and ("2026-12-01", "00:00", "02:00") in rot

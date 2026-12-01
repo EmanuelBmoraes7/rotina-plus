@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -63,7 +64,7 @@ def test_nao_repete_e_ignora_feito():
     now = datetime(2026, 11, 30, 14, 41, tzinfo=TZ)
     sent = {a.key for a in due_alerts(_items(), Settings(), now, set())}
     assert due_alerts(_items(), Settings(), now, sent) == []
-    feitos = [PlanItem(**{**i.dict(), "done": True}) for i in _items()]
+    feitos = [replace(i, done=True) for i in _items()]
     assert due_alerts(feitos, Settings(), now, set()) == []
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass
+from datetime import datetime
 
 
 @dataclass
@@ -77,13 +78,9 @@ class PlanItem:
     done: bool = False
     id: int | None = None
 
-    def dict(self):
-        return asdict(self)
-
 
 @dataclass
 class Alert:
     key: str
-    when: object  # datetime
+    when: datetime
     message: str
-    meta: dict = field(default_factory=dict)
