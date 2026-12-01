@@ -1,7 +1,10 @@
+.coverage
 .env
+.hypothesis/
 .pytest_cache/
 .ruff_cache/
 .venv/
 __pycache__/
 credentials.json
 data/
+node_modules/

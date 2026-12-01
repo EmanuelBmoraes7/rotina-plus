@@ -1,0 +1,11 @@
+# Dependências de desenvolvimento/CI. Gere o lock com:  make lock
+-c requirements.txt
+-r requirements.in
+pytest
+pytest-cov
+hypothesis
+pytest-playwright
+ruff
+pre-commit
+pip-audit
+pip-tools

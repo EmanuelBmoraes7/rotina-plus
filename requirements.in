@@ -1,0 +1,14 @@
+# Dependências de produção. Edite aqui e gere o lock com:  make lock
+fastapi
+starlette>=0.49.1          # CVE-2025-62727 (DoS via header Range) corrigido na 0.49.1
+uvicorn[standard]
+httpx
+python-dotenv
+tzdata
+itsdangerous
+SQLAlchemy
+psycopg[binary]
+# Google Agenda (opcional)
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
